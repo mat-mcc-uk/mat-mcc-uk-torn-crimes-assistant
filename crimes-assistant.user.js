@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.7.1
+// @version      0.7.2
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -716,13 +716,17 @@
     #cca-bar { margin: 6px 0; padding: 8px 10px; border-radius: 5px; background: #1c2a1c; border: 1px solid #3d6b3d;
                color: #dfe; font-size: 12px; line-height: 1.5; }
     #cca-bar b { color: #9f9; }
-    #cca-bar .cca-off { float: right; cursor: pointer; opacity: .6; }
+    #cca-bar .cca-off { float: right; margin: 0 0 2px 10px; cursor: pointer; opacity: .6; }
     #cca-bar.cca-collapsed { opacity: .75; }
     #cca-bar .cca-show { cursor: pointer; text-decoration: underline dotted; color: #9f9; }
     .cca-wrap { flex-wrap: wrap !important; align-content: center !important; }
-    .cca-badge { flex-basis: 100%; width: fit-content; max-width: 100%; margin: 2px 0 0 0; padding: 1px 6px;
-                 border-radius: 3px; font-size: 10px; font-weight: normal; white-space: nowrap;
-                 overflow: hidden; text-overflow: ellipsis; position: relative; z-index: 3; pointer-events: auto; }
+    /* width:100% forces the badge onto its own line in a row layout (desktop) and fills the
+       width in a column layout (PDA); flex:0 0 auto keeps its height to its text in both, so
+       it never stretches into the tall clipped strip PDA produced from flex-basis:100%. */
+    .cca-badge { display: block; box-sizing: border-box; flex: 0 0 auto; width: 100%; max-width: 100%;
+                 align-self: flex-start; margin: 2px 0 0 0; padding: 1px 6px;
+                 border-radius: 3px; font-size: 10px; font-weight: normal; white-space: normal;
+                 overflow: hidden; word-break: break-word; position: relative; z-index: 3; pointer-events: auto; }
     .cca-badge[data-key] { cursor: pointer; text-decoration: underline dotted; }
     /* Graffiti rows are only 50px tall with hidden overflow, so a wrapped badge clips.
        This one floats in the empty band between the name and the reputation icon. */
