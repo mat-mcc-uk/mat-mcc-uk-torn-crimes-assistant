@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.7.0
+// @version      0.7.1
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -181,28 +181,28 @@
       tierWord: { 100: 'safe', 150: 'moderate', 200: 'unsafe', 250: 'risky', 300: 'dangerous', 350: 'very dangerous' },
       // Per-mark advice from the guide. best/avoid words are matched against the mark's status or build.
       marks: {
-        'drunk man': { avoid: ['distracted', 'muscular'] },
-        'drunk woman': { avoid: ['distracted'] },
-        'elderly man': { alwaysSafe: true },
-        'elderly woman': { alwaysSafe: true },
-        'homeless person': { avoid: ['loitering'] },
-        'junkie': { avoid: ['loitering', 'muscular'] },
-        'young man': { alwaysSafe: true },
-        'young woman': { best: ['on phone'] },
-        'student': { best: ['on phone'], avoid: ['athletic'] },
-        'classy lady': { best: ['heavyset'] },
-        'laborer': { avoid: ['distracted'] },
-        'postal worker': { best: ['walking'] },
-        'rich kid': { best: ['walking', 'skinny', 'heavyset'] },
-        'sex worker': { best: ['on phone'] },
-        'thug': { best: ['running'], avoid: ['muscular'] },
-        'businessman': { avoid: ['walking', 'skinny'] },
-        'businesswoman': { avoid: ['walking', 'heavyset'] },
-        'gang member': { avoid: ['muscular'] },
-        'jogger': { best: ['walking'] },
-        'mobster': { avoidAlways: true, note: 'Avoid: tiny success, big skill loss on a crit' },
-        'cyclist': { note: 'Great from CS80, can drop xanax' },
-        'police officer': { avoidAlways: true, note: 'Avoid even maxed: ~10% success, huge crit' },
+        'drunk man': { tier: 100, avoid: ['distracted', 'muscular'] },
+        'drunk woman': { tier: 100, avoid: ['distracted'] },
+        'elderly man': { tier: 100, alwaysSafe: true },
+        'elderly woman': { tier: 100, alwaysSafe: true },
+        'homeless person': { tier: 100, avoid: ['loitering'] },
+        'junkie': { tier: 100, avoid: ['loitering', 'muscular'] },
+        'young man': { tier: 150, alwaysSafe: true },
+        'young woman': { tier: 150, best: ['on phone'] },
+        'student': { tier: 150, best: ['on phone'], avoid: ['athletic'] },
+        'classy lady': { tier: 150, best: ['heavyset'] },
+        'laborer': { tier: 150, avoid: ['distracted'] },
+        'postal worker': { tier: 150, best: ['walking'] },
+        'rich kid': { tier: 200, best: ['walking', 'skinny', 'heavyset'] },
+        'sex worker': { tier: 200, best: ['on phone'] },
+        'thug': { tier: 200, best: ['running'], avoid: ['muscular'] },
+        'businessman': { tier: 250, avoid: ['walking', 'skinny'] },
+        'businesswoman': { tier: 250, avoid: ['walking', 'heavyset'] },
+        'gang member': { tier: 250, avoid: ['muscular'] },
+        'jogger': { tier: 250, best: ['walking'] },
+        'mobster': { tier: 250, avoidAlways: true, note: 'Avoid: tiny success, big skill loss on a crit' },
+        'cyclist': { tier: 300, note: 'Great from CS80, can drop xanax' },
+        'police officer': { tier: 350, avoidAlways: true, note: 'Avoid even maxed: ~10% success, huge crit' },
       },
     },
 
@@ -1079,29 +1079,38 @@
       // Longest/most specific first, so find() matches "on phone" before "phone", etc.
       STATUSES: ['listening to music', 'on phone', 'soliciting', 'stumbling', 'loitering', 'begging', 'cycling', 'jogging', 'running', 'walking', 'distracted'],
 
+      BUILDS: ['average', 'athletic', 'skinny', 'muscular', 'heavyset'],
+
       render() {
         const skill = crimeSkill();
+        const P = RULES.pickpocketing;
+        const names = Object.keys(P.marks);
         let shown = 0, good = 0;
         for (const row of rows()) {
-          const titleEl = q(row, 'titleAndProps') || q(row, 'mainSection');
+          const titleEl = q(row, 'titleAndProps') || q(row, 'mainSection') || q(row, 'flexGrow');
           if (!titleEl) continue;
-          const text = titleEl.textContent || '';
-          const tierM = /\((\d+)%\)/.exec(text);
-          if (!tierM) continue;   // not a mark row
+          const ttext = (titleEl.textContent || '').toLowerCase();
+          // The tier % is desktop-only, so identify the mark by its name (works on PDA too).
+          const name = names.find(nm => ttext.includes(nm));
+          if (!name) continue;
           shown++;
-          const name = (text.split('(')[0] || '').trim();
-          const tier = +tierM[1];
-          const build = (q(row, 'physicalPropsButton')?.getAttribute('aria-label') || '').split(',')[0].trim();
-          const actText = (q(row, 'activity')?.textContent || '').toLowerCase();
-          const status = this.STATUSES.find(st => actText.includes(st)) || '';
-          const advice = Logic.pickpocketAdvice({ name, tier, build, status, skill });
+          const build = this.BUILDS.find(b => ttext.includes(b)) || '';
+          // Status shows as text on desktop and as an icon on PDA, so read text and any aria-labels/titles.
+          const act = q(row, 'activity');
+          const src = act || row;
+          let stext = src.textContent || '';
+          src.querySelectorAll('[aria-label],[title]').forEach(e => { stext += ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || ''); });
+          if (act) stext += ' ' + (act.getAttribute('aria-label') || '') + ' ' + (act.getAttribute('title') || '');
+          stext = stext.toLowerCase();
+          const status = this.STATUSES.find(st => stext.includes(st)) || '';
+          const advice = Logic.pickpocketAdvice({ name, tier: P.marks[name].tier, build, status, skill });
           if (advice.level === 'good') good++;
           setBadge(row, q(row, 'mainSection') || titleEl, advice.level, advice.text,
             name + (build ? ', ' + build : '') + (status ? ', ' + status : '') + '. The % is skill gain; higher means more skill but more risk.');
         }
         const lead = skill != null ? 'Pickpocketing skill <b>' + skill + '</b>. ' : '';
         setBar('pickpocketing', shown
-          ? lead + '<b>' + good + '</b> of ' + shown + ' marks worth taking now. Green = go, red = skip. The % on each mark is its skill gain; take the highest you can hit reliably. Marks refresh every few seconds.'
+          ? lead + '<b>' + good + '</b> of ' + shown + ' marks worth taking now. Green = go, red = skip. Take the highest skill-gain mark you can hit reliably. Marks refresh every few seconds.'
           : lead + 'No marks on screen; they appear and vanish every few seconds.');
       },
     },
