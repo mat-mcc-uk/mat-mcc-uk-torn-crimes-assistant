@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.7.2
+// @version      0.7.3
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -681,12 +681,12 @@
     // status comes from the page: "Unknown", "All clear", "Too dangerous"
     burglaryAdvice(confidence, status, target) {
       const pct = Math.round(Logic.burglarySuccess(confidence) * 100);
-      const guide = target ? ' \u00b7 guide: ' + target.casings + ' casings' : '';
-      if (/all clear/i.test(status)) return { level: 'good', text: 'Burgle now: all clear guarantees success' };
-      if (/danger/i.test(status)) return { level: 'bad', text: 'Locked out: too dangerous, wait 20 to 60 min' };
-      if (confidence >= RULES.burglary.burgleAtConfidence) return { level: 'good', text: 'Burgle now \u00b7 about ' + pct + '% success' };
-      if (confidence >= 30) return { level: 'ok', text: 'Case once more \u00b7 about ' + pct + '% now' + guide };
-      return { level: 'bad', text: 'Case first \u00b7 about ' + pct + '% now' + guide };
+      const aim = target ? ', aim ' + target.casings : '';
+      if (/all clear/i.test(status)) return { level: 'good', text: 'Burgle now: guaranteed' };
+      if (/danger/i.test(status)) return { level: 'bad', text: 'Locked out, wait 20-60m' };
+      if (confidence >= RULES.burglary.burgleAtConfidence) return { level: 'good', text: 'Burgle now: ~' + pct + '%' };
+      if (confidence >= 30) return { level: 'ok', text: 'Case more: ~' + pct + '%' + aim };
+      return { level: 'bad', text: 'Case first: ~' + pct + '%' + aim };
     },
 
     burglarySuccess(confidence) {
@@ -1211,9 +1211,13 @@
           const title = ([...titleEl.childNodes].find(n => n.nodeType === 3 && n.textContent.trim())?.textContent || titleEl.textContent).trim();
           const confidence = parseInt((meter.getAttribute('aria-label').match(/\d+/) || ['0'])[0], 10);
           const status = (row.querySelector('[aria-label^="Status"]')?.getAttribute('aria-label') || '').replace(/^Status:\s*/, '');
-          const advice = Logic.burglaryAdvice(confidence, status, Logic.burglaryTarget(title));
+          const tg = Logic.burglaryTarget(title);
+          const advice = Logic.burglaryAdvice(confidence, status, tg);
           if (advice.level === 'good') ready++;
-          setBadge(row, titleEl, advice.level, advice.text);
+          const tip = 'Confidence ' + confidence + '%. '
+            + (tg ? 'Guide aim: case to about ' + tg.casings + ' casings. ' : '')
+            + 'Case to ~50%, then burgle; more casing adds little.';
+          setBadge(row, titleEl, advice.level, advice.text, tip);
         }
         setBar('burglary', total
           ? '<b>' + ready + '</b> of ' + total + ' targets ready to burgle. Case to about <b>50%</b> confidence: more casing adds little. Targets expire 72 hours after the last action.'
