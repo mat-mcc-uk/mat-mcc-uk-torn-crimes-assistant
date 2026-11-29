@@ -374,4 +374,28 @@ t('card skimming reads a skimmer from row text (desktop and PDA)', () => {
   assert.strictEqual(Logic.parseAgeHours('Gas Station28 days, 4 hours240Active'), 676);
 });
 
+t('pickpocketing advice', () => {
+  const a = m => Logic.pickpocketAdvice(m);
+  // Safe tier always good.
+  assert.strictEqual(a({ name: 'Elderly man', tier: 100, build: 'Skinny', status: 'walking', skill: 5 }).level, 'good');
+  // Best status flagged good with reason.
+  const yw = a({ name: 'Young woman', tier: 150, build: 'Average', status: 'on phone', skill: 30 });
+  assert.strictEqual(yw.level, 'good'); assert.ok(/on phone/.test(yw.text));
+  // Avoid status flagged bad.
+  const thug = a({ name: 'Thug', tier: 200, build: 'Muscular', status: 'walking', skill: 50 });
+  assert.strictEqual(thug.level, 'bad'); assert.ok(/muscular/.test(thug.text));
+  // Thug running (its best) is good.
+  assert.strictEqual(a({ name: 'Thug', tier: 200, build: 'Average', status: 'running', skill: 50 }).level, 'good');
+  // Below the tier's recommended skill: bad.
+  assert.strictEqual(a({ name: 'Businessman', tier: 250, build: 'Average', status: 'on phone', skill: 30 }).level, 'bad');
+  // Mobster and Police are always avoid.
+  assert.strictEqual(a({ name: 'Mobster', tier: 250, build: 'Average', status: 'walking', skill: 100 }).level, 'bad');
+  assert.strictEqual(a({ name: 'Police officer', tier: 350, build: 'Average', status: 'running', skill: 100 }).level, 'bad');
+  // Cyclist at CS85: worth taking (ok), carries the gain.
+  const cyc = a({ name: 'Cyclist', tier: 300, build: 'Athletic', status: 'cycling', skill: 85 });
+  assert.ok(cyc.level === 'ok' || cyc.level === 'good'); assert.ok(/\+300% skill/.test(cyc.text));
+  // Unknown mark falls back to tier word.
+  assert.ok(/moderate/.test(a({ name: 'Mystery', tier: 150, build: 'Average', status: 'walking', skill: 50 }).text));
+});
+
 console.log('\n' + n + ' tests passed');

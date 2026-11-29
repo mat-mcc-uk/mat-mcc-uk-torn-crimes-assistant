@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.6.2
+// @version      0.7.0
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -173,6 +173,37 @@
         'City Center': { cash: 'green', rep: 'blue' },
       },
       maxTags: 500,   // tags for 5-star reputation
+    },
+
+    pickpocketing: {
+      // The % shown on a mark is its skill gain, which maps 1:1 to its risk tier.
+      tierMinSkill: { 100: 1, 150: 10, 200: 40, 250: 65, 300: 80, 350: 100 },
+      tierWord: { 100: 'safe', 150: 'moderate', 200: 'unsafe', 250: 'risky', 300: 'dangerous', 350: 'very dangerous' },
+      // Per-mark advice from the guide. best/avoid words are matched against the mark's status or build.
+      marks: {
+        'drunk man': { avoid: ['distracted', 'muscular'] },
+        'drunk woman': { avoid: ['distracted'] },
+        'elderly man': { alwaysSafe: true },
+        'elderly woman': { alwaysSafe: true },
+        'homeless person': { avoid: ['loitering'] },
+        'junkie': { avoid: ['loitering', 'muscular'] },
+        'young man': { alwaysSafe: true },
+        'young woman': { best: ['on phone'] },
+        'student': { best: ['on phone'], avoid: ['athletic'] },
+        'classy lady': { best: ['heavyset'] },
+        'laborer': { avoid: ['distracted'] },
+        'postal worker': { best: ['walking'] },
+        'rich kid': { best: ['walking', 'skinny', 'heavyset'] },
+        'sex worker': { best: ['on phone'] },
+        'thug': { best: ['running'], avoid: ['muscular'] },
+        'businessman': { avoid: ['walking', 'skinny'] },
+        'businesswoman': { avoid: ['walking', 'heavyset'] },
+        'gang member': { avoid: ['muscular'] },
+        'jogger': { best: ['walking'] },
+        'mobster': { avoidAlways: true, note: 'Avoid: tiny success, big skill loss on a crit' },
+        'cyclist': { note: 'Great from CS80, can drop xanax' },
+        'police officer': { avoidAlways: true, note: 'Avoid even maxed: ~10% success, huge crit' },
+      },
     },
 
     arson: {
@@ -493,6 +524,30 @@
       const top = hi.attention;
       if (top < H.buildTo) return { action: 'lose', target: hi, text: 'Attention is low (' + top + '%). Lose to build it above ' + H.buildTo + '% before cashing in.' };
       return { action: 'win', target: hi, text: 'Attention is up (' + top + '%). Win down to about ' + H.winDownTo + '%, then lose to build it again.' };
+    },
+
+    /* ---------- Pickpocketing ---------- */
+
+    // m = {name, tier:int, build:string, status:string, skill:int|null}
+    pickpocketAdvice(m) {
+      const P = RULES.pickpocketing;
+      const info = P.marks[(m.name || '').toLowerCase().trim()] || {};
+      const tier = m.tier || 100;
+      const word = P.tierWord[tier] || '';
+      const minSkill = P.tierMinSkill[tier] || 1;
+      const build = (m.build || '').toLowerCase();
+      const status = (m.status || '').toLowerCase();
+      const hit = list => (list || []).find(x => status.includes(x) || build.includes(x));
+      const gain = ' \u00b7 +' + tier + '% skill';
+      if (info.avoidAlways) return { level: 'bad', text: (info.note || 'Avoid') + gain };
+      const bad = hit(info.avoid);
+      if (bad) return { level: 'bad', text: 'Avoid while ' + bad + gain };
+      if (m.skill != null && m.skill < minSkill - 5) return { level: 'bad', text: 'Too risky under CS' + minSkill + gain };
+      const good = hit(info.best);
+      if (good) return { level: 'good', text: 'Good: ' + good + gain };
+      if (info.alwaysSafe || tier <= 100) return { level: 'good', text: 'Safe' + gain };
+      if (m.skill != null && m.skill < minSkill) return { level: 'ok', text: 'Near CS' + minSkill + gain };
+      return { level: 'ok', text: word + gain };
     },
 
     /* ---------- Arson ---------- */
@@ -1017,6 +1072,37 @@
         setBar('graffiti', 'Each district shows the spray colour the guide found best for cash and for reputation. ' +
           (short ? '<b>' + short + '</b> district' + (short > 1 ? 's are' : ' is') + ' below 500 tags (5 stars). ' : 'Every district is at 5 stars. ') +
           'The city cleans tags over time, fastest in the districts lower down the list. Hover a badge for tags remaining.');
+      },
+    },
+
+    pickpocketing: {
+      // Longest/most specific first, so find() matches "on phone" before "phone", etc.
+      STATUSES: ['listening to music', 'on phone', 'soliciting', 'stumbling', 'loitering', 'begging', 'cycling', 'jogging', 'running', 'walking', 'distracted'],
+
+      render() {
+        const skill = crimeSkill();
+        let shown = 0, good = 0;
+        for (const row of rows()) {
+          const titleEl = q(row, 'titleAndProps') || q(row, 'mainSection');
+          if (!titleEl) continue;
+          const text = titleEl.textContent || '';
+          const tierM = /\((\d+)%\)/.exec(text);
+          if (!tierM) continue;   // not a mark row
+          shown++;
+          const name = (text.split('(')[0] || '').trim();
+          const tier = +tierM[1];
+          const build = (q(row, 'physicalPropsButton')?.getAttribute('aria-label') || '').split(',')[0].trim();
+          const actText = (q(row, 'activity')?.textContent || '').toLowerCase();
+          const status = this.STATUSES.find(st => actText.includes(st)) || '';
+          const advice = Logic.pickpocketAdvice({ name, tier, build, status, skill });
+          if (advice.level === 'good') good++;
+          setBadge(row, q(row, 'mainSection') || titleEl, advice.level, advice.text,
+            name + (build ? ', ' + build : '') + (status ? ', ' + status : '') + '. The % is skill gain; higher means more skill but more risk.');
+        }
+        const lead = skill != null ? 'Pickpocketing skill <b>' + skill + '</b>. ' : '';
+        setBar('pickpocketing', shown
+          ? lead + '<b>' + good + '</b> of ' + shown + ' marks worth taking now. Green = go, red = skip. The % on each mark is its skill gain; take the highest you can hit reliably. Marks refresh every few seconds.'
+          : lead + 'No marks on screen; they appear and vanish every few seconds.');
       },
     },
 
