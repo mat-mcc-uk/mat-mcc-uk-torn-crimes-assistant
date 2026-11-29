@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.7.3
+// @version      0.7.4
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -279,10 +279,10 @@
 
     skimmerAdvice(details) {
       const r = RULES.cardskimming;
-      if (details >= r.honourDetails) return { level: 'good', text: 'Honour ready (250+)' };
-      if (details >= r.parityDetails) return { level: 'good', text: 'Worth recovering' };
+      if (details >= r.honourDetails) return { level: 'good', text: 'Honour ready' };
+      if (details >= r.parityDetails) return { level: 'good', text: 'Worth collecting' };
       if (details >= r.breakEvenDetails) return { level: 'ok', text: 'Break-even' };
-      return { level: 'bad', text: 'Leave it (' + (r.breakEvenDetails - details) + ' to break-even)' };
+      return { level: 'bad', text: 'Leave it' };
     },
 
     /* ---------- Scamming ---------- */
@@ -453,14 +453,14 @@
       const guardsOn = on.some(p => /guard/i.test(p)), guardsOff = off.some(p => /guard/i.test(p));
       const hot = /very high|high/i.test(notoriety || ''), warm = /moderate|medium/i.test(notoriety || '');
       let level, text;
-      if (hot) { level = 'bad'; text = 'Notoriety high: let it cool, 1% per 5 minutes'; }
-      else if (parts.length && !on.length) { level = 'good'; text = 'All security down: go now'; }
-      else if (guardsOff) { level = 'good'; text = 'Guard away: go now, the window is 10 to 15 minutes'; }
-      else if (off.length) { level = guardsOn ? 'ok' : 'good'; text = off.join(', ').replace(/\d+\s*/, '') + ': less notoriety per theft' + (guardsOn ? ', guard still on' : ''); }
-      else if (info.tier === 1) { level = 'ok'; text = 'Security on, but ' + info.note; }
-      else if (info.tier === 3 || guardsOn) { level = 'bad'; text = 'Wait: ' + info.note; }
-      else { level = 'ok'; text = 'Security on: ' + info.note; }
-      if (warm && level !== 'bad') text += ' \u00b7 notoriety building';
+      if (hot) { level = 'bad'; text = 'Too hot: let it cool'; }
+      else if (parts.length && !on.length) { level = 'good'; text = 'All security down: go'; }
+      else if (guardsOff) { level = 'good'; text = 'Guard away: go now'; }
+      else if (off.length) { level = guardsOn ? 'ok' : 'good'; text = guardsOn ? 'Partly down, guard still on' : 'Some security down: go'; }
+      else if (info.tier === 1) { level = 'ok'; text = 'Low-rep: steady skill'; }
+      else if (info.tier === 3 || guardsOn) { level = 'bad'; text = 'Risky: wait'; }
+      else { level = 'ok'; text = 'Security on'; }
+      if (warm && level !== 'bad') text += ' \u00b7 rep building';
       return { level, text, on: on.length, off: off.length };
     },
 
@@ -538,11 +538,11 @@
       const build = (m.build || '').toLowerCase();
       const status = (m.status || '').toLowerCase();
       const hit = list => (list || []).find(x => status.includes(x) || build.includes(x));
-      const gain = ' \u00b7 +' + tier + '% skill';
-      if (info.avoidAlways) return { level: 'bad', text: (info.note || 'Avoid') + gain };
+      const gain = ' +' + tier + '%';
+      if (info.avoidAlways) return { level: 'bad', text: 'Avoid' + gain };
       const bad = hit(info.avoid);
-      if (bad) return { level: 'bad', text: 'Avoid while ' + bad + gain };
-      if (m.skill != null && m.skill < minSkill - 5) return { level: 'bad', text: 'Too risky under CS' + minSkill + gain };
+      if (bad) return { level: 'bad', text: 'Avoid: ' + bad + gain };
+      if (m.skill != null && m.skill < minSkill - 5) return { level: 'bad', text: 'Too risky <CS' + minSkill + gain };
       const good = hit(info.best);
       if (good) return { level: 'good', text: 'Good: ' + good + gain };
       if (info.alwaysSafe || tier <= 100) return { level: 'good', text: 'Safe' + gain };
@@ -603,7 +603,7 @@
       if (!code || code[0] === '0' || code[1] === '0') {
         detail.unshift('No burn data exists for this location yet, so the script cannot judge its difficulty.');
         detail.push(startLine, payLine);
-        const label0 = 'No data \u00b7 try ' + starters + ' fuel' + (tags.length ? ' \u00b7 ' + tags.join(', ') : '');
+        const label0 = 'No data \u00b7 try ' + starters + ' fuel';
         return { known: false, level: 'ok', label: label0, tip: label0 + '. ' + tipEnd, detail, req, starters, text: 'No data' };
       }
 
@@ -620,23 +620,23 @@
 
       let level = 'good', label;
       if (req.max !== null) {
-        level = 'ok'; label = 'Careful · stay under ' + req.max + '% damage';
+        level = 'ok'; label = 'Careful · under ' + req.max + '%';
         detail.push('Damage must not pass ' + req.max + '%. Start with one fuel, watch the damage meter, and keep a Blanket ready to Dampen. It gains about ' + rate + '% per second at full burn.');
       } else if (hasNeed && cap < need) {
-        level = 'bad'; label = 'Hard · needs ' + need + '%, bring Thermite or Magnesium';
+        level = 'bad'; label = 'Hard · ' + need + '%, bring Thermite';
         detail.push('It needs ' + need + '% damage, but the crew arrives when it is only about ' + cap + '% burned. Thermite makes it burn faster. Magnesium keeps it burning after the crew arrives. Without one of them this job will most likely fail.');
       } else if (hasNeed && response - need / rate < 30) {
-        level = 'ok'; label = 'Tight · needs ' + need + '%, no time to spare';
+        level = 'ok'; label = 'Tight · ' + need + '%, be quick';
         detail.push('It needs ' + need + '% damage. That takes ' + secs(Math.round(need / rate)) + ' against a crew arrival of ' + secs(response) + ', so place all your fuel before igniting and do not wait.');
       } else if (hasNeed) {
-        label = 'Easy · needs ' + need + '%, plenty of time';
+        label = 'Easy · ' + need + '% target';
         detail.push('It needs ' + need + '% damage. That takes ' + secs(Math.round(need / rate)) + ' and the crew needs ' + secs(response) + ', so you have time to add fuel if it stalls.');
       } else if (cap >= 100) {
-        label = 'Easy · ' + starters + ' fuel, let it burn';
+        label = 'Easy · let it burn';
         detail.push('It can burn down completely before the crew arrives.');
       } else {
         level = cap < 60 ? 'ok' : 'good';
-        label = 'Partial · crew arrives at about ' + cap + '% damage';
+        label = 'Partial · ~' + cap + '% max';
         detail.push('The crew arrives before it burns down, at about ' + cap + '% damage. That is fine here because the job has no damage target. Thermite or Magnesium would push it higher.');
       }
       if (tags.length) label += ' · ' + tags.join(', ');
@@ -851,7 +851,8 @@
           const advice = Logic.skimmerAdvice(details);
           const rate = hours > 0 ? (details / hours).toFixed(2) + '/h' : '';
           const expected = loc ? ' (guide: ' + loc.rate + '/h)' : '';
-          setBadge(row, q(row, 'flexGrow'), advice.level, advice.text + (rate ? ' · ' + rate + expected : ''));
+          setBadge(row, q(row, 'flexGrow'), advice.level, advice.text + (rate ? ' · ' + rate : ''),
+            'This skimmer: ' + details + ' details' + (rate ? ' at ' + rate : '') + (loc ? '. Guide rate here: ' + loc.rate + '/h.' : '.'));
         }
 
         const total = stored + onSkimmers;
@@ -974,8 +975,8 @@
           const b = advice.best;
           const level = b.rank >= 4 ? 'good' : b.rank >= 3 ? 'ok' : 'bad';
           advice.needs.forEach(n => { needs[n] = (needs[n] || 0) + 1; });
-          setBadge(row, titleEl, level, 'Best: ' + b.name + ' (' + b.safety + ')' + (advice.needs.length ? ' \u00b7 needs ' + advice.needs.join(', ') : ''),
-            advice.methods.map(m => m.name + ': ' + m.safety).join('. ') + '.');
+          setBadge(row, titleEl, level, 'Best: ' + b.name + ' (' + b.safety + ')',
+            advice.methods.map(m => m.name + ': ' + m.safety).join('. ') + '.' + (advice.needs.length ? ' Needs: ' + advice.needs.join(', ') + '.' : ''));
           const target = buttons.find(x => x.getAttribute('aria-label') === b.name);
           if (target) picks.add(target);
         }
@@ -998,7 +999,8 @@
           const store = ownText(titleEl);
           const notoriety = row.querySelector('[class*="notorietyBar"][aria-label]')?.getAttribute('aria-label') || '';
           const advice = Logic.shopliftAdvice(store, sec.getAttribute('aria-label'), notoriety);
-          setBadge(row, titleEl, advice.level, advice.text, 'Security: ' + (sec.getAttribute('aria-label') || '').replace(/^Status:\s*/i, '') + '. Notoriety: ' + notoriety + '.');
+          const sinfo = RULES.shoplifting.stores[store];
+          setBadge(row, titleEl, advice.level, advice.text, 'Security: ' + (sec.getAttribute('aria-label') || '').replace(/^Status:\s*/i, '') + '. Notoriety: ' + notoriety + '.' + (sinfo && sinfo.note ? ' ' + sinfo.note + '.' : ''));
           if (advice.level === 'good' && (!best || advice.off > best.off)) best = { store, off: advice.off, text: advice.text };
         }
         setBar('shoplifting', (best ? 'Best right now: <b>' + best.store + '</b> (' + best.text + '). ' : 'No store has security down right now. ') +
@@ -1015,9 +1017,9 @@
           if (!m) continue;
           const titleEl = q(row, 'flexGrow');
           const info = Logic.forgeryStep(ownText(titleEl), +m[1]);
-          if (!info) { setBadge(row, titleEl, 'ok', 'Not in the guide: no step data'); continue; }
+          if (!info) { setBadge(row, titleEl, 'ok', 'No step data'); continue; }
           setBadge(row, titleEl, info.risky ? 'bad' : 'good',
-            (info.risky ? 'Step ' + m[1] + ' fails often' : 'Step ' + m[1] + ' is safe') + (info.last ? ' \u00b7 final step' : ' \u00b7 ' + m[1] + ' of ' + info.steps),
+            (info.risky ? 'Step ' + m[1] + ' risky' : 'Step ' + m[1] + ' safe') + (info.last ? ' \u00b7 final' : ' \u00b7 ' + m[1] + '/' + info.steps),
             'The guide rates ' + info.project + ' as ' + info.safety + ' overall. A critical failure on the final step costs the most skill.');
         }
         if (skill === null) { setBar('forgery', 'Could not read your Forgery skill.'); return; }
@@ -1109,8 +1111,9 @@
           const status = this.STATUSES.find(st => stext.includes(st)) || '';
           const advice = Logic.pickpocketAdvice({ name, tier: P.marks[name].tier, build, status, skill });
           if (advice.level === 'good') good++;
+          const mk = P.marks[name];
           setBadge(row, q(row, 'mainSection') || titleEl, advice.level, advice.text,
-            name + (build ? ', ' + build : '') + (status ? ', ' + status : '') + '. The % is skill gain; higher means more skill but more risk.');
+            name + (build ? ', ' + build : '') + (status ? ', ' + status : '') + '. +' + mk.tier + '% skill; higher means more skill but more risk.' + (mk.note ? ' ' + mk.note + '.' : ''));
         }
         const lead = skill != null ? 'Pickpocketing skill <b>' + skill + '</b>. ' : '';
         setBar('pickpocketing', shown

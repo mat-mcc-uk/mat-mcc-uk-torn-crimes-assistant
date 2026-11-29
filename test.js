@@ -232,7 +232,7 @@ t('banked Accelerate stacks change the ranges, and lookahead resets them', () =>
 t('arson badges read in plain words', () => {
   const j = n => Logic.arsonJob(...n);
   assert.ok(/^Easy/.test(j(['Tool Shed', 1, ['Cover-up']]).label));
-  assert.ok(/^Partial .* 36%/.test(j(['Travel Agent', 2, ['Vendetta']]).label));
+  assert.ok(/^Partial.*36%/.test(j(['Travel Agent', 2, ['Vendetta']]).label));
   assert.ok(/^Hard .*Thermite/.test(j(['Bank', 3, ['Business', 'Total destruction required']]).label));
   assert.ok(/look accidental/.test(j(['Arms Warehouse', 4, ['Business', 'Accidental cause requested']]).label));
   assert.ok(/plant evidence/.test(j(['Motorcycle Club', 3, ['Vendetta', 'Planted evidence requested']]).label));
@@ -393,7 +393,7 @@ t('pickpocketing advice', () => {
   assert.strictEqual(a({ name: 'Police officer', tier: 350, build: 'Average', status: 'running', skill: 100 }).level, 'bad');
   // Cyclist at CS85: worth taking (ok), carries the gain.
   const cyc = a({ name: 'Cyclist', tier: 300, build: 'Athletic', status: 'cycling', skill: 85 });
-  assert.ok(cyc.level === 'ok' || cyc.level === 'good'); assert.ok(/\+300% skill/.test(cyc.text));
+  assert.ok(cyc.level === 'ok' || cyc.level === 'good'); assert.ok(/\+300%/.test(cyc.text));
   // Unknown mark falls back to tier word.
   assert.ok(/moderate/.test(a({ name: 'Mystery', tier: 150, build: 'Average', status: 'walking', skill: 50 }).text));
 });
