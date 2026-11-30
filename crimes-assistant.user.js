@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.7.4
+// @version      0.7.5
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -234,6 +234,43 @@
       responseTime: [30, 60, 120, 240, 480],   // seconds for responders to arrive, by rurality
       burnRate: [0.4, 0.8, 1.2, 1.6, 2.0],     // max destruction % per second, by flammability
       maxLiquidStarters: 5,
+    },
+
+    cracking: {
+      bruteNerve: 7,   // per character revealed or layer removed
+      crackNerve: 5,   // the final crack, once every character is revealed
+      goodPerNerve: 8000,   // reward-per-nerve at or above this is flagged good
+      // [skill requirement, encryption layers, reward low, reward high]  (wiki.torn.com/wiki/Cracking)
+      targets: {
+        'Colleague': [0, 0, 10000, 30000],
+        'Ex-Boyfriend': [0, 0, 10000, 30000],
+        'Ex-Girlfriend': [0, 0, 10000, 30000],
+        'Ex-Husband': [0, 0, 10000, 30000],
+        'Ex-Wife': [0, 0, 10000, 30000],
+        'Friend': [0, 0, 10000, 25000],
+        'Informant': [0, 0, 30000, 50000],
+        'Juror': [0, 0, 30000, 50000],
+        'Neighbour': [0, 0, 10000, 25000],
+        'Online Adversary': [0, 0, 10000, 30000],
+        'Romantic Interest': [0, 0, 10000, 30000],
+        'Doctor': [30, 0, 35000, 140000],
+        'Judge': [30, 0, 40000, 99600],
+        'Hacker': [10, 1, 50000, 199800],
+        'Police Officer': [20, 1, 40000, 90000],
+        'Government Official': [30, 1, 70000, 130000],
+        'Politician': [40, 1, 60000, 119900],
+        'Pornography Network': [40, 1, 80500, 149800],
+        'Campus Network': [50, 1, 60000, 180000],
+        'Health Service': [50, 1, 80100, 150000],
+        'Games Developer': [60, 2, 60100, 149000],
+        'Rival Corporation': [60, 2, 80100, 250000],
+        'Police Department': [70, 3, 100300, 250000],
+        'Criminal Syndicate': [70, 3, 100300, 348500],
+        'Government': [80, 3, 150200, 499400],
+        'Internet Service Provider': [80, 3, 175000, 294900],
+        'Armed Forces': [90, 9, 400000, 749800],
+        'Intelligence Agency': [90, 9, 402600, 997600],
+      },
     },
   };
 
@@ -694,6 +731,34 @@
       if (confidence >= 40) return 0.90;
       if (confidence >= 30) return 0.85;
       return 0.70;
+    },
+
+    /* ---------- Cracking ---------- */
+
+    crackTarget(name) {
+      const t = RULES.cracking.targets;
+      const n = (name || '').toLowerCase().trim();
+      const keys = Object.keys(t);
+      // Exact name first, so "Government" never matches "Government Official"; longest include as fallback.
+      let key = keys.find(k => k.toLowerCase() === n)
+        || keys.filter(k => n.includes(k.toLowerCase())).sort((a, b) => b.length - a.length)[0];
+      if (!key) return null;
+      const [skill, layers, low, high] = t[key];
+      return { name: key, skill, layers, low, high };
+    },
+
+    // minNerve is a floor: it assumes every obscured character is guessed free, so perNerve is a best case.
+    crackAdvice(skill, target) {
+      if (!target) return { level: 'ok', reachable: false, text: 'Not in the guide' };
+      const C = RULES.cracking;
+      const minNerve = target.layers * C.bruteNerve + C.crackNerve;
+      const perNerve = Math.round(((target.low + target.high) / 2) / minNerve);
+      if (skill != null && skill < target.skill) {
+        return { level: 'bad', reachable: false, minNerve, perNerve, text: 'Locked: needs CS' + target.skill };
+      }
+      const layersTxt = target.layers ? target.layers + (target.layers === 1 ? ' layer' : ' layers') : 'no encryption';
+      return { level: perNerve >= C.goodPerNerve ? 'good' : 'ok', reachable: true, minNerve, perNerve,
+        text: '~' + Math.round(perNerve / 1000) + 'k/N \u00b7 ' + layersTxt };
     },
   };
 
