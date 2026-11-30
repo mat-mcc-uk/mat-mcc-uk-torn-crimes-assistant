@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.7.6
+// @version      0.7.7
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -798,6 +798,8 @@
                     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
                     pointer-events: none; z-index: 4; }
     .cca-pick { outline: 2px solid #7f7 !important; outline-offset: 2px; border-radius: 50%; }
+    /* An outline marks the best row without taking layout space, for rows too short for a badge. */
+    .cca-best { outline: 2px solid #5fbf5f !important; outline-offset: -2px; border-radius: 4px; }
     .cca-good { background: #24572a; color: #cfc; }
     .cca-ok   { background: #5a5320; color: #ffc; }
     .cca-bad  { background: #4a2a2a; color: #fbb; }
@@ -850,6 +852,7 @@
     document.querySelectorAll('.cca-badge').forEach(b => b.remove());
     document.querySelectorAll('.cca-graffiti').forEach(b => b.remove());
     document.querySelectorAll('.cca-pick').forEach(b => b.classList.remove('cca-pick'));
+    document.querySelectorAll('.cca-best').forEach(b => b.classList.remove('cca-best'));
     const root = document.querySelector('.crime-root');
     if (!root) { document.getElementById('cca-bar')?.remove(); return; }
     let bar = document.getElementById('cca-bar');
@@ -883,6 +886,7 @@
     document.querySelectorAll('.cca-badge').forEach(b => b.remove());
     document.querySelectorAll('.cca-pick').forEach(b => b.classList.remove('cca-pick'));
     document.querySelectorAll('.cca-graffiti').forEach(b => b.remove());
+    document.querySelectorAll('.cca-best').forEach(b => b.classList.remove('cca-best'));
   }
 
   /* =====================================================================
@@ -1318,22 +1322,20 @@
           if (!best || c.target.high > best.target.high
             || (c.target.high === best.target.high && c.slots < best.slots)) best = c;
         }
-        for (const c of cards) {
-          const anchor = q(c.row, 'targetSection') || q(c.row, 'flexGrow');
-          let level = c.advice.level, text = c.advice.text;
-          if (best && c === best) { level = 'good'; text = 'Best pick \u00b7 ' + c.slots + ' slots'; }
-          const tip = c.target
-            ? c.typeName + ': reward ' + money(c.target.low) + ' to ' + money(c.target.high) + '. '
-              + c.slots + ' slots to reveal' + (c.encrypted ? ', encrypted (brute-force only)' : '')
-              + '. Guess common letters first (3 free), brute-force 7 nerve per slot, crack 5 to finish.'
-            : 'Not in the guide.';
-          setBadge(c.row, anchor, level, text, tip);
-        }
+        // Cracking rows are only ~50px tall, so a text badge is clipped. Mark the best with a
+        // left bar (no layout cost) and put the ranked advice in the hint bar instead.
+        document.querySelectorAll('.cca-best').forEach(e => { if (!best || e !== best.row) e.classList.remove('cca-best'); });
+        if (best) best.row.classList.add('cca-best');
+        const reachable = cards.filter(c => c.target && !c.advice.locked);
+        const cheapest = [...reachable].sort((a, b) => a.slots - b.slots).slice(0, 3)
+          .map(c => c.typeName + ' (' + c.slots + ')').join(', ');
         const lead = skill != null ? 'Cracking skill <b>' + skill + '</b>. ' : '';
         setBar('cracking', shown
-          ? lead + (best ? 'Best value now: <b>' + best.typeName + '</b> (' + best.slots + ' slots, '
-              + money(best.target.low) + ' to ' + money(best.target.high) + '). ' : '')
-            + 'Fewer slots cost less. Guess common letters first (3 free guesses), brute-force 7 nerve to reveal a slot, crack 5 to finish. A critical failure jails you 3h+.'
+          ? lead
+            + (best ? 'Best value: <b>' + best.typeName + '</b> (' + best.slots + ' slots, '
+                + money(best.target.low) + ' to ' + money(best.target.high) + '), outlined green. ' : '')
+            + (cheapest ? 'Fewest slots (cheapest): ' + cheapest + '. ' : '')
+            + 'Guess common letters first (3 free guesses), brute-force 7 nerve per slot, crack 5 to finish. A critical failure jails you 3h+.'
           : lead + 'No crackable targets listed right now.');
       },
     },
