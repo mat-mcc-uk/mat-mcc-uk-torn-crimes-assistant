@@ -405,15 +405,18 @@ t('cracking targets and advice', () => {
   assert.strictEqual(Logic.crackTarget('Government Official').skill, 30);
   assert.strictEqual(Logic.crackTarget('Government').layers, 3);
   assert.strictEqual(Logic.crackTarget('Moon Base'), null);
-  // Hacker: 1 layer -> 7 + 5 = 12 nerve, mid 124900 -> ~10.4k/N -> good.
-  const hacker = Logic.crackTarget('Hacker');
-  assert.strictEqual(Logic.crackAdvice(50, hacker).minNerve, 12);
-  assert.strictEqual(Logic.crackAdvice(50, hacker).level, 'good');
+  // Live spellings from the page.
+  assert.strictEqual(Logic.crackTarget('Neighbor').skill, 0);
+  assert.strictEqual(Logic.crackTarget('Romantic interest').skill, 0);
+  // Reachable target reports its slot count.
+  const juror = Logic.crackAdvice(14, Logic.crackTarget('Juror'), 5, false);
+  assert.strictEqual(juror.reachable, true);
+  assert.strictEqual(juror.slots, 5);
+  assert.ok(/5 slots/.test(juror.text));
   // Under the skill requirement: locked.
-  assert.strictEqual(Logic.crackAdvice(5, hacker).level, 'bad');
-  assert.ok(/needs CS10/.test(Logic.crackAdvice(5, hacker).text));
-  // Unencrypted target: just the 5-nerve crack.
-  assert.strictEqual(Logic.crackAdvice(1, Logic.crackTarget('Friend')).minNerve, 5);
+  const hacker = Logic.crackTarget('Hacker');
+  assert.strictEqual(Logic.crackAdvice(5, hacker, 6, true).locked, true);
+  assert.ok(/needs CS10/.test(Logic.crackAdvice(5, hacker, 6, true).text));
 });
 
 console.log('\n' + n + ' tests passed');

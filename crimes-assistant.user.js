@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.7.5
+// @version      0.7.6
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -239,7 +239,6 @@
     cracking: {
       bruteNerve: 7,   // per character revealed or layer removed
       crackNerve: 5,   // the final crack, once every character is revealed
-      goodPerNerve: 8000,   // reward-per-nerve at or above this is flagged good
       // [skill requirement, encryption layers, reward low, reward high]  (wiki.torn.com/wiki/Cracking)
       targets: {
         'Colleague': [0, 0, 10000, 30000],
@@ -250,9 +249,9 @@
         'Friend': [0, 0, 10000, 25000],
         'Informant': [0, 0, 30000, 50000],
         'Juror': [0, 0, 30000, 50000],
-        'Neighbour': [0, 0, 10000, 25000],
+        'Neighbor': [0, 0, 10000, 25000],
         'Online Adversary': [0, 0, 10000, 30000],
-        'Romantic Interest': [0, 0, 10000, 30000],
+        'Romantic interest': [0, 0, 10000, 30000],
         'Doctor': [30, 0, 35000, 140000],
         'Judge': [30, 0, 40000, 99600],
         'Hacker': [10, 1, 50000, 199800],
@@ -747,18 +746,17 @@
       return { name: key, skill, layers, low, high };
     },
 
-    // minNerve is a floor: it assumes every obscured character is guessed free, so perNerve is a best case.
-    crackAdvice(skill, target) {
-      if (!target) return { level: 'ok', reachable: false, text: 'Not in the guide' };
-      const C = RULES.cracking;
-      const minNerve = target.layers * C.bruteNerve + C.crackNerve;
-      const perNerve = Math.round(((target.low + target.high) / 2) / minNerve);
+    // Cost is driven by the number of character slots (each revealed by a 7-nerve brute force or a
+    // free guess), so the renderer passes the live slot count and encryption state from the page.
+    crackAdvice(skill, target, slots, encrypted) {
+      if (!target) return { level: 'ok', reachable: false, locked: false, text: 'Unknown target' };
       if (skill != null && skill < target.skill) {
-        return { level: 'bad', reachable: false, minNerve, perNerve, text: 'Locked: needs CS' + target.skill };
+        return { level: 'bad', reachable: false, locked: true, text: 'Locked: needs CS' + target.skill };
       }
-      const layersTxt = target.layers ? target.layers + (target.layers === 1 ? ' layer' : ' layers') : 'no encryption';
-      return { level: perNerve >= C.goodPerNerve ? 'good' : 'ok', reachable: true, minNerve, perNerve,
-        text: '~' + Math.round(perNerve / 1000) + 'k/N \u00b7 ' + layersTxt };
+      const n = slots || 0;
+      return { level: 'ok', reachable: true, locked: false, slots: n, encrypted: !!encrypted,
+        low: target.low, high: target.high,
+        text: (n ? n + ' slots' : 'ready') + (encrypted ? ', encrypted' : '') };
     },
   };
 
@@ -1290,6 +1288,53 @@
         setBar('burglary', total
           ? '<b>' + ready + '</b> of ' + total + ' targets ready to burgle. Case to about <b>50%</b> confidence: more casing adds little. Targets expire 72 hours after the last action.'
           : 'No scouted targets. Residential is the cheapest route to skill until 80, then Industrial.');
+      },
+    },
+
+    cracking: {
+      render() {
+        const skill = crimeSkill();
+        const cards = [];
+        let shown = 0;
+        for (const row of rows()) {
+          const typeEl = q(row, 'type___');
+          if (!typeEl) continue;   // not a target row
+          const typeName = ownText(typeEl) || (typeEl.textContent || '').trim();
+          const target = Logic.crackTarget(typeName);
+          // "3 guesses, 6 slots, no chars found, no encryption" gives slots + encryption in one label.
+          const summary = [...row.querySelectorAll('[aria-label]')]
+            .map(e => e.getAttribute('aria-label') || '').find(a => /\d+\s*slots/i.test(a)) || '';
+          const sm = /(\d+)\s*slots/i.exec(summary);
+          const slots = sm ? +sm[1] : row.querySelectorAll('[class*="charSlot"]').length;
+          const encrypted = /encrypt/i.test(summary) && !/no encryption/i.test(summary);
+          const advice = Logic.crackAdvice(skill, target, slots, encrypted);
+          cards.push({ row, typeName, target, slots, encrypted, advice });
+          shown++;
+        }
+        // Best pick: reachable, highest reward band, then fewest slots, then not encrypted.
+        let best = null;
+        for (const c of cards) {
+          if (!c.target || c.advice.locked) continue;
+          if (!best || c.target.high > best.target.high
+            || (c.target.high === best.target.high && c.slots < best.slots)) best = c;
+        }
+        for (const c of cards) {
+          const anchor = q(c.row, 'targetSection') || q(c.row, 'flexGrow');
+          let level = c.advice.level, text = c.advice.text;
+          if (best && c === best) { level = 'good'; text = 'Best pick \u00b7 ' + c.slots + ' slots'; }
+          const tip = c.target
+            ? c.typeName + ': reward ' + money(c.target.low) + ' to ' + money(c.target.high) + '. '
+              + c.slots + ' slots to reveal' + (c.encrypted ? ', encrypted (brute-force only)' : '')
+              + '. Guess common letters first (3 free), brute-force 7 nerve per slot, crack 5 to finish.'
+            : 'Not in the guide.';
+          setBadge(c.row, anchor, level, text, tip);
+        }
+        const lead = skill != null ? 'Cracking skill <b>' + skill + '</b>. ' : '';
+        setBar('cracking', shown
+          ? lead + (best ? 'Best value now: <b>' + best.typeName + '</b> (' + best.slots + ' slots, '
+              + money(best.target.low) + ' to ' + money(best.target.high) + '). ' : '')
+            + 'Fewer slots cost less. Guess common letters first (3 free guesses), brute-force 7 nerve to reveal a slot, crack 5 to finish. A critical failure jails you 3h+.'
+          : lead + 'No crackable targets listed right now.');
       },
     },
   };
