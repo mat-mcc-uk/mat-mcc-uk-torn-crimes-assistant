@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.8.2
+// @version      0.8.3
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -826,6 +826,7 @@
     #cca-crack b { color: #eff; }
     #cca-crack .cca-ck-pat { font-family: monospace; letter-spacing: 1px; color: #9bb; }
     #cca-crack .cca-ck-cand { font-family: monospace; font-weight: bold; color: #7fe08a; }
+    #cca-crack .cca-ck-hit { font-family: monospace; font-weight: bold; background: #37c15a; color: #04220f; padding: 0 6px; border-radius: 3px; }
     #cca-crack .cca-ck-more { color: #8ab; }
     #cca-crack a.cca-ck-retry { color: #9cf; cursor: pointer; text-decoration: underline; }
     #cca-crack .cca-ck-foot { color: #789; font-size: 10px; margin-top: 4px; }
@@ -1551,10 +1552,16 @@
       }
       body.innerHTML = '<table>' + this.results.map(r => {
         const pat = esc(r.pat.replace(/\./g, '·'));
-        const cand = r.candidates.length
-          ? '<span class="cca-ck-cand">' + r.candidates.slice(0, 3).map(esc).join('</span> · <span class="cca-ck-cand">') + '</span>'
-            + (r.total > 3 ? ' <span class="cca-ck-more">(+' + (r.total - 3).toLocaleString('en-GB') + ')</span>' : '')
-          : '<span class="cca-ck-more">no match in this list</span>';
+        let cand;
+        if (!r.candidates.length) {
+          cand = '<span class="cca-ck-more">no match in this list</span>';
+        } else if (r.total <= 2) {
+          // Narrowed to one or two: almost certainly the password, so make it stand out.
+          cand = r.candidates.map(c => '<span class="cca-ck-hit">' + esc(c) + '</span>').join(' ');
+        } else {
+          cand = '<span class="cca-ck-cand">' + r.candidates.slice(0, 3).map(esc).join('</span> · <span class="cca-ck-cand">') + '</span>'
+            + (r.total > 3 ? ' <span class="cca-ck-more">(+' + (r.total - 3).toLocaleString('en-GB') + ')</span>' : '');
+        }
         return '<tr><td><b>' + esc(r.title) + '</b></td><td class="cca-ck-pat">' + pat + '</td><td>' + cand + '</td></tr>';
       }).join('') + '</table>'
         + '<div class="cca-ck-foot">Candidates narrow as characters are revealed. Wrong guesses are remembered only until the page reloads.</div>';
