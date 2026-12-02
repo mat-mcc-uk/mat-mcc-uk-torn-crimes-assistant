@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.8.7
+// @version      0.8.8
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -930,6 +930,7 @@
     document.querySelectorAll('.cca-best').forEach(b => b.classList.remove('cca-best'));
     document.getElementById('cca-crack')?.remove();
     document.getElementById('cca-arson')?.remove();
+    document.getElementById('cca-dbg')?.remove();
   }
 
   /* =====================================================================
@@ -1353,8 +1354,41 @@
         }
         setBar('arson', html);
 
-        if (mobile && jobs) this.renderList(cards);
-        else document.getElementById('cca-arson')?.remove();
+        if (mobile && jobs) { this.renderList(cards); this.renderDebug(); }
+        else { document.getElementById('cca-arson')?.remove(); document.getElementById('cca-dbg')?.remove(); }
+      },
+
+      // TEMPORARY diagnostic: dump the first row's box structure (class, height/overflow, leaf text)
+      // so a PDA screenshot shows where an inline badge can sit without clipping.
+      renderDebug() {
+        const row = rows()[0];
+        if (!row) return;
+        const cls = e => { const c = e.className; return (typeof c === 'string' ? c : (c && c.baseVal) || '').replace(/___\w+/g, ''); };
+        const cs = e => { const s = getComputedStyle(e); return Math.round(parseFloat(s.height)) + 'px/' + s.overflow; };
+        const lines = ['ROW ' + cls(row).slice(0, 22) + ' ' + cs(row)];
+        const walk = (el, d) => {
+          for (const c of el.children) {
+            if (lines.length >= 36) return;
+            const name = cls(c).slice(0, 26);
+            if (!/\bcca/.test(name)) {
+              const leaf = c.children.length === 0 ? (c.textContent || '').trim().slice(0, 18) : '';
+              lines.push('  '.repeat(d) + (name || c.tagName.toLowerCase()) + ' ' + cs(c) + (leaf ? ' "' + leaf + '"' : ''));
+            }
+            walk(c, d + 1);
+          }
+        };
+        walk(row, 1);
+        let box = document.getElementById('cca-dbg');
+        if (!box) {
+          box = document.createElement('div');
+          box.id = 'cca-dbg';
+          box.style.cssText = 'background:#111;color:#9f9;font:10px/1.3 monospace;padding:6px;white-space:pre;margin:4px 0;border:1px solid #3a6;border-radius:4px;overflow:auto;';
+          const bar = document.getElementById('cca-bar');
+          const root = document.querySelector('.crime-root');
+          if (bar && bar.parentNode) bar.insertAdjacentElement('afterend', box);
+          else if (root) root.parentNode.insertBefore(box, root);
+        }
+        box.textContent = lines.join('\n');
       },
 
       // Mobile placement: a full-width panel of jobs, colour-coded by difficulty, tap for detail.
