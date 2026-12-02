@@ -25,7 +25,7 @@ Both will pick up new versions from the same link.
 | Graffiti | Best spray colour per district for cash and for reputation |
 | Hustling | Calls win or lose on the next bet from each member's attention and suspicion |
 | Pickpocketing | Badges each mark go/caution/skip from its tier, status and build against your skill |
-| Cracking | Marks the best-value target and shows each one's slot count and reward band, with a locked flag below your skill |
+| Cracking | Outlines the best-value target and ranks the rest in the hint bar; a password matcher below it filters a common-password wordlist by the characters revealed and lists top candidates per target |
 
 Each crime has a "hide" switch in its hint bar. Run `CCA.reset()` in the console to bring every module back.
 
@@ -35,6 +35,7 @@ Each crime has a "hide" switch in its hint bar. Run `CCA.reset()` in the console
 - Arson coaching during a live fire is not built yet.
 - Burglary target names may differ from the guide's; unknown names get advice without a casing count.
 - Cracking ranks by reward band then fewest slots, not true value per nerve. Encrypted targets and the final Crack action are unverified live (no target above skill 14 was on screen when wired).
+- The Cracking password matcher downloads a wordlist from GitHub (hence the `GM_xmlhttpRequest` grant and `@connect`). Candidates narrow as you reveal characters; with none revealed it just lists the most common passwords of each length. The 10M list is not cached. Match logic and the panel are verified; the download itself only runs under Tampermonkey/PDA, so test it there after installing.
 
 ## Development
 

@@ -1,19 +1,27 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.7.7
-// @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks.
+// @version      0.8.0
+// @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
 // @match        https://www.torn.com/loader.php?sid=crimes*
 // @updateURL    https://raw.githubusercontent.com/mat-mcc-uk/mat-mcc-uk-torn-crimes-assistant/main/crimes-assistant.user.js
 // @downloadURL  https://raw.githubusercontent.com/mat-mcc-uk/mat-mcc-uk-torn-crimes-assistant/main/crimes-assistant.user.js
-// @grant        none
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @connect      raw.githubusercontent.com
 // @run-at       document-idle
 // ==/UserScript==
 
 (function () {
   'use strict';
+
+  // Adding @grant moves this script into the userscript sandbox, so reach the page's own window
+  // (its fetch, and where console helpers must live) through unsafeWindow when it exists.
+  const PAGE = (typeof unsafeWindow !== 'undefined') ? unsafeWindow : (typeof window !== 'undefined' ? window : {});
+  const isMobile = () => typeof window !== 'undefined' && window.innerWidth <= 768;
 
   /* =====================================================================
    * 1. RULE DATA (edit here after a balance patch)
@@ -803,6 +811,18 @@
     .cca-good { background: #24572a; color: #cfc; }
     .cca-ok   { background: #5a5320; color: #ffc; }
     .cca-bad  { background: #4a2a2a; color: #fbb; }
+    /* Cracking password-matcher panel: its own full-width element, so it never clips in the rows. */
+    #cca-crack { margin: 4px 0 8px; padding: 8px 10px; border-radius: 5px; background: #17211a;
+                 border: 1px solid #2f5a3a; color: #cfe; font-size: 12px; line-height: 1.55; }
+    #cca-crack .cca-ck-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: bold; }
+    #cca-crack select { background: #111; color: #cfe; border: 1px solid #3a6; border-radius: 3px; font-size: 11px; }
+    #cca-crack .cca-ck-note { font-weight: normal; color: #8aa; }
+    #cca-crack table { width: 100%; border-collapse: collapse; }
+    #cca-crack td { padding: 1px 6px 1px 0; vertical-align: baseline; }
+    #cca-crack .cca-ck-pat { font-family: monospace; letter-spacing: 1px; color: #9bb; }
+    #cca-crack .cca-ck-cand { font-family: monospace; font-weight: bold; color: #9f9; }
+    #cca-crack .cca-ck-more { color: #789; }
+    #cca-crack a.cca-ck-retry { color: #9cf; cursor: pointer; }
   `;
   const style = document.createElement('style');
   style.textContent = css;
@@ -853,6 +873,7 @@
     document.querySelectorAll('.cca-graffiti').forEach(b => b.remove());
     document.querySelectorAll('.cca-pick').forEach(b => b.classList.remove('cca-pick'));
     document.querySelectorAll('.cca-best').forEach(b => b.classList.remove('cca-best'));
+    document.getElementById('cca-crack')?.remove();
     const root = document.querySelector('.crime-root');
     if (!root) { document.getElementById('cca-bar')?.remove(); return; }
     let bar = document.getElementById('cca-bar');
@@ -887,6 +908,7 @@
     document.querySelectorAll('.cca-pick').forEach(b => b.classList.remove('cca-pick'));
     document.querySelectorAll('.cca-graffiti').forEach(b => b.remove());
     document.querySelectorAll('.cca-best').forEach(b => b.classList.remove('cca-best'));
+    document.getElementById('cca-crack')?.remove();
   }
 
   /* =====================================================================
@@ -1337,7 +1359,181 @@
             + (cheapest ? 'Fewest slots (cheapest): ' + cheapest + '. ' : '')
             + 'Guess common letters first (3 free guesses), brute-force 7 nerve per slot, crack 5 to finish. A critical failure jails you 3h+.'
           : lead + 'No crackable targets listed right now.');
+        Cracker.ensureWordlist();
+        Cracker.renderPanel();
       },
+    },
+  };
+
+  /* =====================================================================
+   * 4b. CRACKING PASSWORD MATCHER
+   *   Torn's cracking passwords are drawn from common-password lists, so a
+   *   wordlist filtered by the characters already revealed suggests the rest.
+   *   The target data (and the revealed characters) come straight from the
+   *   game's own page.php?sid=crimesData responses, which we read but never send.
+   * ===================================================================== */
+  const gmGet = (k, d) => { try { return (typeof GM_getValue === 'function') ? GM_getValue(k, d) : d; } catch (e) { return d; } };
+  const gmSet = (k, v) => { try { if (typeof GM_setValue === 'function') GM_setValue(k, v); } catch (e) {} };
+
+  const Cracker = {
+    LISTS: {
+      '10m': 'https://raw.githubusercontent.com/ignis-sec/Pwdb-Public/master/wordlists/ignis-10M.txt',
+      '1m':  'https://raw.githubusercontent.com/ignis-sec/Pwdb-Public/master/wordlists/ignis-1M.txt',
+      '100k':'https://raw.githubusercontent.com/ignis-sec/Pwdb-Public/master/wordlists/ignis-100K.txt',
+      '10k': 'https://raw.githubusercontent.com/ignis-sec/Pwdb-Public/master/wordlists/ignis-10K.txt',
+      '1k':  'https://raw.githubusercontent.com/ignis-sec/Pwdb-Public/master/wordlists/ignis-1K.txt',
+    },
+    LIMIT: 10,
+    SEL_KEY: 'cca-crack-list',
+    sel: localStorage.getItem('cca-crack-list') || (isMobile() ? '100k' : '1m'),
+    words: [], source: '', status: 'idle',   // idle | loading | ready | error
+    targets: [], wrong: {}, results: [], hooked: false, loadStarted: false,
+
+    installHook() {
+      if (this.hooked) return;
+      const orig = PAGE.fetch;
+      if (typeof orig !== 'function') return;
+      const self = this;
+      const wrapped = function (...a) {
+        const p = orig.apply(this, a);
+        try {
+          const input = a[0];
+          const href = typeof input === 'string' ? input : (input && input.url);
+          if (href) {
+            const u = new URL(href, location.origin);
+            const sp = new URLSearchParams(u.search);
+            if (u.pathname === '/page.php' && sp.get('sid') === 'crimesData') {
+              const step = sp.get('step');
+              p.then(r => r.clone().json()).then(j => self.onData(step, sp, j)).catch(() => {});
+            }
+          }
+        } catch (e) {}
+        return p;
+      };
+      wrapped.__ccaHooked = true;
+      PAGE.fetch = wrapped;
+      this.hooked = true;
+    },
+
+    ensureWordlist() {
+      if (this.loadStarted && this.source === this.LISTS[this.sel]) return;
+      this.load();
+    },
+
+    load() {
+      const url = this.LISTS[this.sel];
+      if (!url) return;
+      this.loadStarted = true;
+      this.status = 'loading';
+      this.renderPanel();
+      const useCache = !isMobile() && this.sel !== '10m';
+      const cacheKey = 'cca-wl-' + this.sel;
+      const self = this;
+      const done = (text, fromCache) => {
+        self.words = text.split('\n').map(w => w.trim()).filter(Boolean);
+        self.source = url;
+        self.status = 'ready';
+        if (useCache && !fromCache) gmSet(cacheKey, text);
+        self.recompute();
+        self.renderPanel();
+      };
+      if (useCache) {
+        const cached = gmGet(cacheKey, '');
+        if (typeof cached === 'string' && cached.length > 100) { done(cached, true); return; }
+      }
+      if (typeof GM_xmlhttpRequest !== 'function') { this.status = 'error'; this.renderPanel(); return; }
+      GM_xmlhttpRequest({
+        method: 'GET', url, timeout: 60000,
+        onload: r => { if (r.status >= 200 && r.status < 300 && r.responseText) done(r.responseText, false); else { self.status = 'error'; self.renderPanel(); } },
+        onerror: () => { self.status = 'error'; self.renderPanel(); },
+        ontimeout: () => { self.status = 'error'; self.renderPanel(); },
+      });
+    },
+
+    onData(step, params, json) {
+      const tg = json && json.DB && json.DB.crimesByType && json.DB.crimesByType.targets;
+      if (!tg) return;
+      this.targets = tg;
+      // On a guess (prepare), if the character stays hidden it was wrong: remember it so it's filtered out.
+      if (step === 'prepare' && params.get('value2')) {
+        const id = parseInt(params.get('value1'));
+        const ch = (params.get('value2') || '').toLowerCase();
+        const pos = parseInt(params.get('value3'));
+        const t = tg.find(x => x.ID === id);
+        if (t && t.password[pos]) {
+          const actual = String(t.password[pos].char || '');
+          if (actual === '*' || actual.toLowerCase() !== ch) {
+            (this.wrong[id] = this.wrong[id] || []).push({ char: ch, pos });
+          }
+        }
+      }
+      this.recompute();
+      this.renderPanel();
+    },
+
+    pattern(t) {
+      return t.password.map(c => (c.char && c.char !== '*') ? String(c.char).toLowerCase() : '.').join('');
+    },
+
+    match(t) {
+      const pat = this.pattern(t);
+      let re;
+      try { re = new RegExp('^' + pat.replace(/ø/g, '0') + '$'); } catch (e) { return { pat, candidates: [], total: 0 }; }
+      let res = this.words.filter(w => re.test(w));
+      const wrong = this.wrong[t.ID];
+      if (wrong) res = res.filter(w => !wrong.some(h => w[h.pos] === h.char));
+      return { pat, candidates: res.slice(0, this.LIMIT), total: res.length };
+    },
+
+    recompute() {
+      if (this.status !== 'ready') { this.results = []; return; }
+      this.results = this.targets.map(t => Object.assign({ title: t.title, service: t.service }, this.match(t)));
+    },
+
+    clearPanel() { document.getElementById('cca-crack')?.remove(); },
+
+    renderPanel() {
+      if (currentCrime() !== 'cracking' || !isOn('cracking')) { this.clearPanel(); return; }
+      const root = document.querySelector('.crime-root');
+      if (!root) return;
+      let panel = document.getElementById('cca-crack');
+      if (!panel) {
+        panel = document.createElement('div');
+        panel.id = 'cca-crack';
+        const bar = document.getElementById('cca-bar');
+        if (bar && bar.parentNode) bar.insertAdjacentElement('afterend', panel);
+        else root.parentNode.insertBefore(panel, root);
+      }
+      const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+      const opts = Object.keys(this.LISTS).map(k => '<option value="' + k + '"' + (k === this.sel ? ' selected' : '') + '>' + k + '</option>').join('');
+      let note = '';
+      if (this.status === 'loading') note = 'loading ' + this.sel + ' wordlist…';
+      else if (this.status === 'error') note = 'wordlist failed. <a class="cca-ck-retry">retry</a>';
+      else if (this.status === 'ready') note = this.words.length.toLocaleString('en-GB') + ' passwords';
+      let body;
+      if (this.status !== 'ready') {
+        body = '';
+      } else if (!this.results.length) {
+        body = '<div class="cca-ck-note">Waiting for target data. Re-open Cracking or refresh if nothing appears.</div>';
+      } else {
+        const rowsHtml = this.results.map(r => {
+          const pat = esc(r.pat.replace(/\./g, '·'));
+          const cand = r.candidates.length
+            ? '<span class="cca-ck-cand">' + r.candidates.slice(0, 3).map(esc).join('</span> · <span class="cca-ck-cand">') + '</span>'
+              + (r.total > 3 ? ' <span class="cca-ck-more">(+' + (r.total - 3).toLocaleString('en-GB') + ')</span>' : '')
+            : '<span class="cca-ck-more">no match in this list</span>';
+          return '<tr><td><b>' + esc(r.title) + '</b></td><td class="cca-ck-pat">' + pat + '</td><td>' + cand + '</td></tr>';
+        }).join('');
+        body = '<table>' + rowsHtml + '</table>';
+      }
+      panel.innerHTML = '<div class="cca-ck-head">Password matcher '
+        + '<select>' + opts + '</select>'
+        + '<span class="cca-ck-note">' + note + '</span></div>' + body;
+      const self = this;
+      panel.querySelector('select').addEventListener('change', function () {
+        self.sel = this.value; localStorage.setItem(self.SEL_KEY, self.sel); self.load();
+      });
+      panel.querySelector('a.cca-ck-retry')?.addEventListener('click', () => self.load());
     },
   };
 
@@ -1388,11 +1584,13 @@
     clearTimeout(timer);
     timer = setTimeout(tick, 150);
   }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  Cracker.installHook();
   tick();
 
-  // Console helper: CCA.reset() turns every module back on.
-  window.CCA = {
-    RULES, Logic,
+  // Console helper: CCA.reset() turns every module back on. Set on the page window so it is
+  // reachable from the console even though @grant moves this script into the sandbox.
+  PAGE.CCA = {
+    RULES, Logic, Cracker,
     reset() { settings.enabled = {}; saveSettings(); tick(); },
     // CCA.scam() prints what the advisor reads from each scam target, for checking against the page.
     scam() { return rows().map(r => MODULES.scamming.readTarget(r)).filter(Boolean).map(t => ({ email: t.email, scam: t.scam, mark: t.mark, pip: t.pos, stacks: t.stacks, bar: t.cells.map(c => c[0]).join('') })); },
