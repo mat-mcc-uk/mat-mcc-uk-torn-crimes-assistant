@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.8.1
+// @version      0.8.2
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -828,6 +828,7 @@
     #cca-crack .cca-ck-cand { font-family: monospace; font-weight: bold; color: #7fe08a; }
     #cca-crack .cca-ck-more { color: #8ab; }
     #cca-crack a.cca-ck-retry { color: #9cf; cursor: pointer; text-decoration: underline; }
+    #cca-crack .cca-ck-foot { color: #789; font-size: 10px; margin-top: 4px; }
   `;
   const style = document.createElement('style');
   style.textContent = css;
@@ -1409,7 +1410,18 @@
             const sp = new URLSearchParams(u.search);
             if (u.pathname === '/page.php' && sp.get('sid') === 'crimesData') {
               const step = sp.get('step');
-              p.then(r => r.clone().json()).then(j => self.onData(step, sp, j)).catch(() => {});
+              // A guess posts value1 (target id), value2 (character), value3 (position) in the
+              // FormData body, not the query string, so read them from there.
+              let guess = null;
+              if (step === 'prepare') {
+                const body = a[1] && a[1].body;
+                try {
+                  if (body && typeof body.get === 'function') {
+                    guess = { id: parseInt(body.get('value1')), char: String(body.get('value2') || '').toLowerCase(), pos: parseInt(body.get('value3')) };
+                  }
+                } catch (e) {}
+              }
+              p.then(r => r.clone().json()).then(j => self.onData(step, guess, j)).catch(() => {});
             }
           }
         } catch (e) {}
@@ -1455,20 +1467,19 @@
       });
     },
 
-    onData(step, params, json) {
+    onData(step, guess, json) {
       const tg = json && json.DB && json.DB.crimesByType && json.DB.crimesByType.targets;
       if (!tg) return;
       this.targets = tg;
-      // On a guess (prepare), if the character stays hidden it was wrong: remember it so it's filtered out.
-      if (step === 'prepare' && params.get('value2')) {
-        const id = parseInt(params.get('value1'));
-        const ch = (params.get('value2') || '').toLowerCase();
-        const pos = parseInt(params.get('value3'));
-        const t = tg.find(x => x.ID === id);
-        if (t && t.password[pos]) {
-          const actual = String(t.password[pos].char || '');
-          if (actual === '*' || actual.toLowerCase() !== ch) {
-            (this.wrong[id] = this.wrong[id] || []).push({ char: ch, pos });
+      // After a guess, if the character is not revealed in the response it was wrong: remember it
+      // so candidates with that character in that position are filtered out.
+      if (guess && !Number.isNaN(guess.id) && guess.char && !Number.isNaN(guess.pos)) {
+        const t = tg.find(x => x.ID === guess.id);
+        if (t && t.password[guess.pos]) {
+          const actual = String(t.password[guess.pos].char || '');
+          if (actual === '*' || actual.toLowerCase() !== guess.char) {
+            const list = this.wrong[guess.id] = this.wrong[guess.id] || [];
+            if (!list.some(h => h.pos === guess.pos && h.char === guess.char)) list.push({ char: guess.char, pos: guess.pos });
           }
         }
       }
@@ -1545,7 +1556,8 @@
             + (r.total > 3 ? ' <span class="cca-ck-more">(+' + (r.total - 3).toLocaleString('en-GB') + ')</span>' : '')
           : '<span class="cca-ck-more">no match in this list</span>';
         return '<tr><td><b>' + esc(r.title) + '</b></td><td class="cca-ck-pat">' + pat + '</td><td>' + cand + '</td></tr>';
-      }).join('') + '</table>';
+      }).join('') + '</table>'
+        + '<div class="cca-ck-foot">Candidates narrow as characters are revealed. Wrong guesses are remembered only until the page reloads.</div>';
     },
   };
 
