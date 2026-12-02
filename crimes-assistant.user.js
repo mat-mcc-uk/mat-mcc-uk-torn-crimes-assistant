@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.8.8
+// @version      0.8.9
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -842,6 +842,13 @@
     #cca-arson .cca-ar-name { color: #dff; min-width: 0; }
     #cca-arson .cca-ar-scn  { color: #8aa; font-size: 11px; }
     #cca-arson .cca-ar-label { color: #bdd; font-size: 11px; text-align: right; white-space: nowrap; }
+    /* Arson inline (mobile): a tag across the bottom of each job thumbnail. */
+    .cca-ar-tag { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; padding: 1px 0;
+                  font: bold 9px/1.15 sans-serif; text-align: center; color: #fff; cursor: pointer;
+                  text-shadow: 0 1px 1px #000; background: rgba(40,40,40,.85); }
+    .cca-ar-tag.cca-ar-good { background: rgba(32,120,48,.92); }
+    .cca-ar-tag.cca-ar-ok   { background: rgba(150,118,20,.94); }
+    .cca-ar-tag.cca-ar-bad  { background: rgba(170,42,42,.94); }
   `;
   const style = document.createElement('style');
   style.textContent = css;
@@ -892,8 +899,10 @@
     document.querySelectorAll('.cca-graffiti').forEach(b => b.remove());
     document.querySelectorAll('.cca-pick').forEach(b => b.classList.remove('cca-pick'));
     document.querySelectorAll('.cca-best').forEach(b => b.classList.remove('cca-best'));
+    document.querySelectorAll('.cca-ar-tag').forEach(b => b.remove());
     document.getElementById('cca-crack')?.remove();
     document.getElementById('cca-arson')?.remove();
+    document.getElementById('cca-dbg')?.remove();
     const root = document.querySelector('.crime-root');
     if (!root) { document.getElementById('cca-bar')?.remove(); return; }
     let bar = document.getElementById('cca-bar');
@@ -928,6 +937,7 @@
     document.querySelectorAll('.cca-pick').forEach(b => b.classList.remove('cca-pick'));
     document.querySelectorAll('.cca-graffiti').forEach(b => b.remove());
     document.querySelectorAll('.cca-best').forEach(b => b.classList.remove('cca-best'));
+    document.querySelectorAll('.cca-ar-tag').forEach(b => b.remove());
     document.getElementById('cca-crack')?.remove();
     document.getElementById('cca-arson')?.remove();
     document.getElementById('cca-dbg')?.remove();
@@ -1342,8 +1352,8 @@
           html = '<b>' + pinned.name + '</b> (' + pinned.scenario + ')<br>' +
             pinned.job.detail.map(d => '• ' + d).join('<br>') + '<br><i>Tap again to close.</i>';
         } else if (mobile) {
-          // The panel below shows each job's difficulty, so keep the bar short on mobile.
-          html = '<b>' + jobs + '</b> arson jobs listed below.' +
+          // Inline tags sit on each thumbnail now, so keep the bar short on mobile.
+          html = '<b>' + jobs + '</b> arson jobs. Each thumbnail shows the action, tap a tag for the full detail.' +
             (unpreserved ? ' <b>' + unpreserved + '</b> still show Inquire — press it (no nerve) so they survive midnight.' : '');
         } else {
           const parts = ['<b>' + jobs + '</b> arson jobs. Each badge says how hard the job is: <b>Easy</b>, <b>Partial</b>, <b>Tight</b>, <b>Careful</b> or <b>Hard</b>. ' +
@@ -1354,41 +1364,36 @@
         }
         setBar('arson', html);
 
-        if (mobile && jobs) { this.renderList(cards); this.renderDebug(); }
-        else { document.getElementById('cca-arson')?.remove(); document.getElementById('cca-dbg')?.remove(); }
+        if (mobile && jobs) this.renderInline(cards);
+        else document.querySelectorAll('.cca-ar-tag').forEach(t => t.remove());
+        document.getElementById('cca-arson')?.remove();
+        document.getElementById('cca-dbg')?.remove();
       },
 
-      // TEMPORARY diagnostic: dump the first row's box structure (class, height/overflow, leaf text)
-      // so a PDA screenshot shows where an inline badge can sit without clipping.
-      renderDebug() {
-        const row = rows()[0];
-        if (!row) return;
-        const cls = e => { const c = e.className; return (typeof c === 'string' ? c : (c && c.baseVal) || '').replace(/___\w+/g, ''); };
-        const cs = e => { const s = getComputedStyle(e); return Math.round(parseFloat(s.height)) + 'px/' + s.overflow; };
-        const lines = ['ROW ' + cls(row).slice(0, 22) + ' ' + cs(row)];
-        const walk = (el, d) => {
-          for (const c of el.children) {
-            if (lines.length >= 36) return;
-            const name = cls(c).slice(0, 26);
-            if (!/\bcca/.test(name)) {
-              const leaf = c.children.length === 0 ? (c.textContent || '').trim().slice(0, 18) : '';
-              lines.push('  '.repeat(d) + (name || c.tagName.toLowerCase()) + ' ' + cs(c) + (leaf ? ' "' + leaf + '"' : ''));
-            }
-            walk(c, d + 1);
-          }
-        };
-        walk(row, 1);
-        let box = document.getElementById('cca-dbg');
-        if (!box) {
-          box = document.createElement('div');
-          box.id = 'cca-dbg';
-          box.style.cssText = 'background:#111;color:#9f9;font:10px/1.3 monospace;padding:6px;white-space:pre;margin:4px 0;border:1px solid #3a6;border-radius:4px;overflow:auto;';
-          const bar = document.getElementById('cca-bar');
-          const root = document.querySelector('.crime-root');
-          if (bar && bar.parentNode) bar.insertAdjacentElement('afterend', box);
-          else if (root) root.parentNode.insertBefore(box, root);
+      // Mobile placement: the rows are ~50px and the title section clips, so put a compact
+      // colour-coded tag on each job's thumbnail (overflow-visible there), tappable for detail.
+      renderInline(cards) {
+        for (const c of cards) {
+          const img = q(c.row, 'crimeOptionImage');
+          if (!img) continue;
+          if (getComputedStyle(img).position === 'static') img.style.position = 'relative';
+          let tag = img.querySelector('.cca-ar-tag');
+          if (!tag) { tag = document.createElement('div'); tag.className = 'cca-ar-tag'; img.appendChild(tag); }
+          tag.className = 'cca-ar-tag cca-ar-' + c.level;
+          tag.textContent = this.shortTag(c.text);
+          tag.dataset.key = c.key;
+          tag.title = c.name + (c.scenario ? ' (' + c.scenario + ')' : '') + ' — ' + c.text + '. Tap for detail.';
         }
-        box.textContent = lines.join('\n');
+      },
+
+      // The whole label will not fit on a thumbnail, so reduce it to the action: BURN, a damage
+      // target, or the difficulty word.
+      shortTag(text) {
+        if (/^Burning/.test(text)) { const m = /(\d+)%/.exec(text); return m ? m[1] + '%' : 'FIRE'; }
+        if (/burn/i.test(text)) return 'BURN';
+        const m = /(\d+)%/.exec(text);
+        if (m) return (/max|under/i.test(text) ? '<' : '') + m[1] + '%';
+        return text.split('·')[0].trim().slice(0, 4).toUpperCase();
       },
 
       // Mobile placement: a full-width panel of jobs, colour-coded by difficulty, tap for detail.
@@ -1695,7 +1700,7 @@
   // Clicking an Arson badge pins that job's explanation in the hint bar. Capture phase, so the
   // game's own row handlers never see the click.
   document.addEventListener('click', e => {
-    const badge = e.target.closest && e.target.closest('.cca-badge[data-key]');
+    const badge = e.target.closest && e.target.closest('.cca-badge[data-key], .cca-ar-tag[data-key]');
     if (!badge) return;
     e.preventDefault(); e.stopPropagation();
     const A = MODULES.arson;
