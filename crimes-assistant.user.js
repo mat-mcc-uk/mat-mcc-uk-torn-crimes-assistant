@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.8.9
+// @version      0.9.0
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -849,6 +849,7 @@
     .cca-ar-tag.cca-ar-good { background: rgba(32,120,48,.92); }
     .cca-ar-tag.cca-ar-ok   { background: rgba(150,118,20,.94); }
     .cca-ar-tag.cca-ar-bad  { background: rgba(170,42,42,.94); }
+    .cca-ar-tag.cca-ar-tagsel { outline: 2px solid #fff; outline-offset: -2px; }
   `;
   const style = document.createElement('style');
   style.textContent = css;
@@ -1379,7 +1380,7 @@
           if (getComputedStyle(img).position === 'static') img.style.position = 'relative';
           let tag = img.querySelector('.cca-ar-tag');
           if (!tag) { tag = document.createElement('div'); tag.className = 'cca-ar-tag'; img.appendChild(tag); }
-          tag.className = 'cca-ar-tag cca-ar-' + c.level;
+          tag.className = 'cca-ar-tag cca-ar-' + c.level + (this.selected === c.key ? ' cca-ar-tagsel' : '');
           tag.textContent = this.shortTag(c.text);
           tag.dataset.key = c.key;
           tag.title = c.name + (c.scenario ? ' (' + c.scenario + ')' : '') + ' — ' + c.text + '. Tap for detail.';
@@ -1699,15 +1700,19 @@
 
   // Clicking an Arson badge pins that job's explanation in the hint bar. Capture phase, so the
   // game's own row handlers never see the click.
-  document.addEventListener('click', e => {
+  const onArsonTap = e => {
     const badge = e.target.closest && e.target.closest('.cca-badge[data-key], .cca-ar-tag[data-key]');
     if (!badge) return;
-    e.preventDefault(); e.stopPropagation();
+    e.preventDefault(); e.stopPropagation();   // also cancels the follow-up click after a touch
     const A = MODULES.arson;
     A.selected = A.selected === badge.dataset.key ? null : badge.dataset.key;
     tick();
     if (A.selected) document.getElementById('cca-bar')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, true);
+  };
+  // Desktop fires click; the PDA may deliver only touchend, so listen for both (capture phase, so
+  // the game's own row handlers never see the tap).
+  document.addEventListener('click', onArsonTap, true);
+  document.addEventListener('touchend', onArsonTap, true);
 
   /* =====================================================================
    * 5. ROUTER
