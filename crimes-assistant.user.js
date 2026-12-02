@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.8.5
+// @version      0.8.6
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -1268,7 +1268,6 @@
         const used = new Array(T.length).fill(false);
         let ptr = 0;
         const cards = [];
-        let desktopLayout = false;
         for (const row of rows()) {
           const head = q(row, 'titleAndScenario');   // desktop only; absent on PDA
           // Prefer the crimes API (same data on desktop and mobile), matched to this row by its
@@ -1298,9 +1297,7 @@
           }
           jobs++;
           const job = Logic.arsonJob(name, areas, reqs);
-          const ts = q(row, 'titleSection');
-          if (ts) desktopLayout = true;
-          const anchor = ts || head || q(row, 'flexGrow') || row;
+          const anchor = q(row, 'titleSection') || head || q(row, 'flexGrow') || row;
           const key = name + '|' + scenario;
 
           const fire = this.readFire(row, job.req);
@@ -1320,17 +1317,17 @@
           }
           cards.push({ row, anchor, level, text, tip, name, scenario, key });
         }
-        // Desktop has the title section to anchor an inline badge; the PDA layout does not, and a
-        // badge clips in its short sections, so there the labels go in a full-width panel instead.
-        if (desktopLayout) {
+        // On the narrow PDA layout an inline badge clips in the short row sections, so the labels
+        // go in a full-width panel there; on the desktop width they stay as inline badges.
+        if (isMobile()) {
+          this.renderList(cards);
+        } else {
           document.getElementById('cca-arson')?.remove();
           for (const c of cards) {
             setBadge(c.row, c.anchor, c.level, c.text, c.tip);
             const badge = c.row.querySelector('.cca-badge');
             if (badge && badge.dataset.key !== c.key) badge.dataset.key = c.key;
           }
-        } else {
-          this.renderList(cards);
         }
         if (!jobs) { document.getElementById('cca-arson')?.remove(); setBar('arson', 'No arson jobs listed.'); return; }
 
