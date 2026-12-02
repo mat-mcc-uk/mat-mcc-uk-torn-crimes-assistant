@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.9.1
+// @version      0.9.2
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -1702,7 +1702,17 @@
   // game's own row handlers never see the click.
   let lastArsonTap = 0;
   const onArsonTap = e => {
-    const badge = e.target.closest && e.target.closest('.cca-badge[data-key], .cca-ar-tag[data-key]');
+    // Desktop badge: match by element. Mobile tag: match by tap coordinates, because a game
+    // overlay can be the real event target even when the tap is visually on the tag.
+    let badge = e.target.closest && e.target.closest('.cca-badge[data-key]');
+    if (!badge) {
+      const p = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]) || e;
+      const x = p.clientX, y = p.clientY;
+      if (x != null) badge = [...document.querySelectorAll('.cca-ar-tag[data-key]')].find(el => {
+        const r = el.getBoundingClientRect();
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      });
+    }
     if (!badge) return;
     e.preventDefault(); e.stopPropagation();   // suppress the game's handler and any follow-up click
     if (Date.now() - lastArsonTap < 400) return;   // one toggle per tap, across the event types below
