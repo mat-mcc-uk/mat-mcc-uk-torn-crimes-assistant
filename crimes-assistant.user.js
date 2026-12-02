@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.8.6
+// @version      0.8.7
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -1317,11 +1317,10 @@
           }
           cards.push({ row, anchor, level, text, tip, name, scenario, key });
         }
-        // On the narrow PDA layout an inline badge clips in the short row sections, so the labels
-        // go in a full-width panel there; on the desktop width they stay as inline badges.
-        if (isMobile()) {
-          this.renderList(cards);
-        } else {
+        const mobile = isMobile();
+        // Desktop: inline badges on each row. Mobile: a panel (built after the bar below, so the
+        // two don't stack in the wrong order and the badge never clips in a short row section).
+        if (!mobile) {
           document.getElementById('cca-arson')?.remove();
           for (const c of cards) {
             setBadge(c.row, c.anchor, c.level, c.text, c.tip);
@@ -1329,28 +1328,33 @@
             if (badge && badge.dataset.key !== c.key) badge.dataset.key = c.key;
           }
         }
-        if (!jobs) { document.getElementById('cca-arson')?.remove(); setBar('arson', 'No arson jobs listed.'); return; }
 
-        if (burning) {
+        let html;
+        if (!jobs) html = 'No arson jobs listed.';
+        else if (burning) {
           const f = burning.fire, c = burning.coach;
           const resp = f.arrived ? 'responders on scene' : 'responders ' + f.responder + ' of 5';
-          const head = '<b>' + burning.name + '</b> burning: ' + f.damage + '% damage, ' + f.intensity +
-            (f.falling ? ' falling' : f.rising ? ' rising' : '') + ', momentum ' + f.momentum + ', ' + resp + '.';
-          const body = c.warnings.length ? '<br>' + c.warnings.map(w => '• ' + w).join('<br>')
-            : '<br>Safe to stoke or dampen now.';
-          setBar('arson', head + body);
-          return;
+          html = '<b>' + burning.name + '</b> burning: ' + f.damage + '% damage, ' + f.intensity +
+            (f.falling ? ' falling' : f.rising ? ' rising' : '') + ', momentum ' + f.momentum + ', ' + resp + '.' +
+            (c.warnings.length ? '<br>' + c.warnings.map(w => '• ' + w).join('<br>') : '<br>Safe to stoke or dampen now.');
+        } else if (pinned) {
+          html = '<b>' + pinned.name + '</b> (' + pinned.scenario + ')<br>' +
+            pinned.job.detail.map(d => '• ' + d).join('<br>') + '<br><i>Tap again to close.</i>';
+        } else if (mobile) {
+          // The panel below shows each job's difficulty, so keep the bar short on mobile.
+          html = '<b>' + jobs + '</b> arson jobs listed below.' +
+            (unpreserved ? ' <b>' + unpreserved + '</b> still show Inquire — press it (no nerve) so they survive midnight.' : '');
+        } else {
+          const parts = ['<b>' + jobs + '</b> arson jobs. Each badge says how hard the job is: <b>Easy</b>, <b>Partial</b>, <b>Tight</b>, <b>Careful</b> or <b>Hard</b>. ' +
+            '<b>Click a badge</b> for the full explanation and what to place.'];
+          if (hard) parts.push('<b>' + hard + '</b> will most likely fail without Thermite or Magnesium.');
+          if (unpreserved) parts.push('<b>' + unpreserved + '</b> still show Inquire: pressing it costs no nerve and stops the job vanishing at midnight.');
+          html = parts.join(' ');
         }
-        if (pinned) {
-          setBar('arson', '<b>' + pinned.name + '</b> (' + pinned.scenario + ')<br>' +
-            pinned.job.detail.map(d => '• ' + d).join('<br>') + '<br><i>Tap again to close.</i>');
-          return;
-        }
-        const parts = ['<b>' + jobs + '</b> arson jobs. Each badge says how hard the job is: <b>Easy</b>, <b>Partial</b>, <b>Tight</b>, <b>Careful</b> or <b>Hard</b>. ' +
-          '<b>Click a badge</b> for the full explanation and what to place.'];
-        if (hard) parts.push('<b>' + hard + '</b> will most likely fail without Thermite or Magnesium.');
-        if (unpreserved) parts.push('<b>' + unpreserved + '</b> still show Inquire: pressing it costs no nerve and stops the job vanishing at midnight.');
-        setBar('arson', parts.join(' '));
+        setBar('arson', html);
+
+        if (mobile && jobs) this.renderList(cards);
+        else document.getElementById('cca-arson')?.remove();
       },
 
       // Mobile placement: a full-width panel of jobs, colour-coded by difficulty, tap for detail.
