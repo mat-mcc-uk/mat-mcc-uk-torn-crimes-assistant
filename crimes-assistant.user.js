@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.8.0
+// @version      0.8.1
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -813,16 +813,21 @@
     .cca-bad  { background: #4a2a2a; color: #fbb; }
     /* Cracking password-matcher panel: its own full-width element, so it never clips in the rows. */
     #cca-crack { margin: 4px 0 8px; padding: 8px 10px; border-radius: 5px; background: #17211a;
-                 border: 1px solid #2f5a3a; color: #cfe; font-size: 12px; line-height: 1.55; }
-    #cca-crack .cca-ck-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: bold; }
-    #cca-crack select { background: #111; color: #cfe; border: 1px solid #3a6; border-radius: 3px; font-size: 11px; }
-    #cca-crack .cca-ck-note { font-weight: normal; color: #8aa; }
+                 border: 1px solid #2f5a3a; color: #dff; font-size: 12px; line-height: 1.55; }
+    #cca-crack .cca-ck-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+    #cca-crack .cca-ck-title { font-weight: bold; color: #dff; }
+    #cca-crack .cca-ck-sizes { display: inline-flex; gap: 4px; }
+    #cca-crack .cca-ck-size { cursor: pointer; padding: 0 6px; border: 1px solid #3a6; border-radius: 3px;
+                              color: #bdf; font-size: 11px; line-height: 18px; user-select: none; }
+    #cca-crack .cca-ck-size.on { background: #37c15a; color: #04220f; font-weight: bold; border-color: #37c15a; }
+    #cca-crack .cca-ck-note { color: #9cc; }
     #cca-crack table { width: 100%; border-collapse: collapse; }
-    #cca-crack td { padding: 1px 6px 1px 0; vertical-align: baseline; }
+    #cca-crack td { padding: 1px 8px 1px 0; vertical-align: baseline; }
+    #cca-crack b { color: #eff; }
     #cca-crack .cca-ck-pat { font-family: monospace; letter-spacing: 1px; color: #9bb; }
-    #cca-crack .cca-ck-cand { font-family: monospace; font-weight: bold; color: #9f9; }
-    #cca-crack .cca-ck-more { color: #789; }
-    #cca-crack a.cca-ck-retry { color: #9cf; cursor: pointer; }
+    #cca-crack .cca-ck-cand { font-family: monospace; font-weight: bold; color: #7fe08a; }
+    #cca-crack .cca-ck-more { color: #8ab; }
+    #cca-crack a.cca-ck-retry { color: #9cf; cursor: pointer; text-decoration: underline; }
   `;
   const style = document.createElement('style');
   style.textContent = css;
@@ -1496,44 +1501,51 @@
       if (currentCrime() !== 'cracking' || !isOn('cracking')) { this.clearPanel(); return; }
       const root = document.querySelector('.crime-root');
       if (!root) return;
+      const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
       let panel = document.getElementById('cca-crack');
       if (!panel) {
+        // Build the header (title, size buttons, note) ONCE. The page mutates constantly, and
+        // rebuilding the whole panel each time destroyed the control mid-click.
         panel = document.createElement('div');
         panel.id = 'cca-crack';
+        const sizes = Object.keys(this.LISTS).map(k =>
+          '<span class="cca-ck-size' + (k === this.sel ? ' on' : '') + '" data-sel="' + k + '">' + k + '</span>').join('');
+        panel.innerHTML = '<div class="cca-ck-head"><span class="cca-ck-title">Password matcher</span>'
+          + '<span class="cca-ck-sizes">' + sizes + '</span>'
+          + '<span class="cca-ck-note"></span></div><div class="cca-ck-body"></div>';
         const bar = document.getElementById('cca-bar');
         if (bar && bar.parentNode) bar.insertAdjacentElement('afterend', panel);
         else root.parentNode.insertBefore(panel, root);
+        const self = this;
+        panel.querySelector('.cca-ck-sizes').addEventListener('click', e => {
+          const el = e.target.closest('.cca-ck-size'); if (!el) return;
+          self.sel = el.dataset.sel; localStorage.setItem(self.SEL_KEY, self.sel);
+          panel.querySelectorAll('.cca-ck-size').forEach(s => s.classList.toggle('on', s.dataset.sel === self.sel));
+          self.load();
+        });
+        panel.querySelector('.cca-ck-note').addEventListener('click', e => {
+          if (e.target.classList.contains('cca-ck-retry')) self.load();
+        });
       }
-      const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-      const opts = Object.keys(this.LISTS).map(k => '<option value="' + k + '"' + (k === this.sel ? ' selected' : '') + '>' + k + '</option>').join('');
-      let note = '';
-      if (this.status === 'loading') note = 'loading ' + this.sel + ' wordlist…';
-      else if (this.status === 'error') note = 'wordlist failed. <a class="cca-ck-retry">retry</a>';
-      else if (this.status === 'ready') note = this.words.length.toLocaleString('en-GB') + ' passwords';
-      let body;
-      if (this.status !== 'ready') {
-        body = '';
-      } else if (!this.results.length) {
-        body = '<div class="cca-ck-note">Waiting for target data. Re-open Cracking or refresh if nothing appears.</div>';
-      } else {
-        const rowsHtml = this.results.map(r => {
-          const pat = esc(r.pat.replace(/\./g, '·'));
-          const cand = r.candidates.length
-            ? '<span class="cca-ck-cand">' + r.candidates.slice(0, 3).map(esc).join('</span> · <span class="cca-ck-cand">') + '</span>'
-              + (r.total > 3 ? ' <span class="cca-ck-more">(+' + (r.total - 3).toLocaleString('en-GB') + ')</span>' : '')
-            : '<span class="cca-ck-more">no match in this list</span>';
-          return '<tr><td><b>' + esc(r.title) + '</b></td><td class="cca-ck-pat">' + pat + '</td><td>' + cand + '</td></tr>';
-        }).join('');
-        body = '<table>' + rowsHtml + '</table>';
+      const note = panel.querySelector('.cca-ck-note');
+      if (this.status === 'loading') note.innerHTML = 'loading ' + esc(this.sel) + '…';
+      else if (this.status === 'error') note.innerHTML = 'download failed. <a class="cca-ck-retry">retry</a>';
+      else if (this.status === 'ready') note.textContent = this.words.length.toLocaleString('en-GB') + ' passwords';
+      else note.textContent = '';
+      const body = panel.querySelector('.cca-ck-body');
+      if (this.status !== 'ready') { body.innerHTML = ''; return; }
+      if (!this.results.length) {
+        body.innerHTML = '<div class="cca-ck-note">Waiting for target data. Re-open Cracking if nothing appears.</div>';
+        return;
       }
-      panel.innerHTML = '<div class="cca-ck-head">Password matcher '
-        + '<select>' + opts + '</select>'
-        + '<span class="cca-ck-note">' + note + '</span></div>' + body;
-      const self = this;
-      panel.querySelector('select').addEventListener('change', function () {
-        self.sel = this.value; localStorage.setItem(self.SEL_KEY, self.sel); self.load();
-      });
-      panel.querySelector('a.cca-ck-retry')?.addEventListener('click', () => self.load());
+      body.innerHTML = '<table>' + this.results.map(r => {
+        const pat = esc(r.pat.replace(/\./g, '·'));
+        const cand = r.candidates.length
+          ? '<span class="cca-ck-cand">' + r.candidates.slice(0, 3).map(esc).join('</span> · <span class="cca-ck-cand">') + '</span>'
+            + (r.total > 3 ? ' <span class="cca-ck-more">(+' + (r.total - 3).toLocaleString('en-GB') + ')</span>' : '')
+          : '<span class="cca-ck-more">no match in this list</span>';
+        return '<tr><td><b>' + esc(r.title) + '</b></td><td class="cca-ck-pat">' + pat + '</td><td>' + cand + '</td></tr>';
+      }).join('') + '</table>';
     },
   };
 
