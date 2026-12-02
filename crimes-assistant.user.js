@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Crimes 2.0 Assistant
 // @namespace    https://github.com/mat-mcc-uk
-// @version      0.8.3
+// @version      0.8.4
 // @description  Advice-only hints on the Crimes 2.0 page. Reads the page, never clicks. Cracking adds a password matcher.
 // @author       mat-mcc-uk
 // @match        https://www.torn.com/page.php?sid=crimes*
@@ -1220,6 +1220,12 @@
 
     arson: {
       selected: null,   // "Location|Scenario" of the job whose detail is pinned in the bar
+      targets: [],      // arson jobs read from the crimes API, fed by the fetch hook (layout-agnostic)
+
+      ingest(json) {
+        const tg = json && json.DB && json.DB.crimesByType && json.DB.crimesByType.targets;
+        if (tg) { this.targets = tg; this.render(); }
+      },
 
       // Read a burning job's fire state. Returns null if the job is not alight.
       readFire(row, req) {
@@ -1244,23 +1250,45 @@
 
       render() {
         let jobs = 0, hard = 0, unpreserved = 0, pinned = null, burning = null;
+        const T = this.targets || [];
+        const used = new Array(T.length).fill(false);
+        let ptr = 0;
         for (const row of rows()) {
-          const head = q(row, 'titleAndScenario');
-          if (!head) continue;
+          const head = q(row, 'titleAndScenario');   // desktop only; absent on PDA
+          // Prefer the crimes API (same data on desktop and mobile), matched to this row by its
+          // name in order; fall back to the desktop DOM when the API has not loaded yet.
+          let t = null;
+          if (T.length) {
+            const txt = row.textContent || '';
+            if (ptr < T.length && !used[ptr] && txt.includes(T[ptr].title)) { t = T[ptr]; used[ptr] = true; ptr++; }
+            else {
+              let best = -1, bestLen = -1;
+              for (let k = 0; k < T.length; k++) { if (!used[k] && txt.includes(T[k].title) && T[k].title.length > bestLen) { best = k; bestLen = T[k].title.length; } }
+              if (best >= 0) { t = T[best]; used[best] = true; ptr = best + 1; }
+            }
+          }
+          let name, scenario, areas, reqs;
+          if (t) {
+            name = t.title; scenario = t.story || '';
+            areas = t.areasAmount || 1;
+            reqs = (t.icons || []).map(ic => ic.title);
+          } else {
+            if (!head) continue;   // no API data and no desktop element: can't identify the row
+            const scenarioEl = q(head, 'scenario');
+            name = [...head.childNodes].filter(n => n !== scenarioEl && !(n.classList && n.classList.contains('cca-badge'))).map(n => n.textContent).join('').trim();
+            scenario = (scenarioEl?.textContent || '').trim();
+            areas = parseInt(row.querySelector('[class*="fireMeter"]')?.getAttribute('aria-label') || '1', 10) || 1;
+            reqs = [...row.querySelectorAll('[class*="requestIcon"][aria-label]')].map(e => e.getAttribute('aria-label'));
+          }
           jobs++;
-          const scenarioEl = q(head, 'scenario');
-          const name = [...head.childNodes].filter(n => n !== scenarioEl && !(n.classList && n.classList.contains('cca-badge')))
-            .map(n => n.textContent).join('').trim();
-          const scenario = (scenarioEl?.textContent || '').trim();
-          const areas = parseInt(row.querySelector('[class*="fireMeter"]')?.getAttribute('aria-label') || '1', 10) || 1;
-          const reqs = [...row.querySelectorAll('[class*="requestIcon"][aria-label]')].map(e => e.getAttribute('aria-label'));
           const job = Logic.arsonJob(name, areas, reqs);
+          const anchor = q(row, 'titleSection') || head || q(row, 'flexGrow') || row;
 
           const fire = this.readFire(row, job.req);
           if (fire) {
             const coach = Logic.arsonFire(fire);
             if (!burning) burning = { name, scenario, fire, coach };
-            setBadge(row, q(row, 'titleSection') || head, coach.red || coach.warnings.length ? (coach.safeToStoke ? 'ok' : 'bad') : 'good',
+            setBadge(row, anchor, coach.red || coach.warnings.length ? (coach.safeToStoke ? 'ok' : 'bad') : 'good',
               'Burning · ' + fire.damage + '% · ' + coach.verdict, coach.warnings.join('\n') || 'No warnings.');
             continue;
           }
@@ -1268,7 +1296,7 @@
           if (job.level === 'bad') hard++;
           const button = row.querySelector('[class*="commitButtonSection"] button');
           if (/^Inquire/i.test(button?.getAttribute('aria-label') || button?.textContent || '')) unpreserved++;
-          setBadge(row, q(row, 'titleSection') || head, job.level, job.label, job.tip);
+          setBadge(row, anchor, job.level, job.label, job.tip);
           const badge = row.querySelector('.cca-badge');
           if (badge && badge.dataset.key !== name + '|' + scenario) badge.dataset.key = name + '|' + scenario;
           if (this.selected === name + '|' + scenario) pinned = { name, scenario, job };
@@ -1422,7 +1450,11 @@
                   }
                 } catch (e) {}
               }
-              p.then(r => r.clone().json()).then(j => self.onData(step, guess, j)).catch(() => {});
+              p.then(r => r.clone().json()).then(j => {
+                const cc = currentCrime();
+                if (cc === 'cracking') self.onData(step, guess, j);
+                else if (cc === 'arson') MODULES.arson.ingest(j);
+              }).catch(() => {});
             }
           }
         } catch (e) {}
